@@ -30,7 +30,7 @@ if [ ! -x "$REPO/build/bin/llama-server" ]; then
     -DGGML_NATIVE=ON \
     -DGGML_OPENMP=OFF \
     -DLLAMA_BUILD_SERVER=ON
-  cmake --build "$REPO/build" --target llama-server -j 2
+  cmake --build "$REPO/build" --target llama-server -j 1
 fi
 
 if [ ! -s "$MODEL" ]; then
