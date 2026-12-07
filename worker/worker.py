@@ -16,7 +16,9 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parent
-KRONOS_REPO = Path(os.getenv("KRONOS_REPO", ROOT / "vendor" / "Kronos"))
+KRONOS_REPO = Path(os.getenv("KRONOS_REPO", str(ROOT / "vendor" / "Kronos")))
+if not KRONOS_REPO.is_absolute():
+    KRONOS_REPO = ROOT / KRONOS_REPO
 TOKEN = os.getenv("HAMRAH_WORKER_TOKEN", "")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
@@ -84,7 +86,8 @@ class ForecastRequest(BaseModel):
 
 
 @app.get("/health")
-async def health():
+async def health(authorization: str | None = Header(default=None)):
+    authorize(authorization)
     ollama = "unavailable"
     ollama_models = []
     try:
