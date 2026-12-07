@@ -12,6 +12,6 @@ services:
       - key: MAX_RISK_PCT
         value: 1.0
       - key: DATABASE_PATH
-        value: /var/data/hamrah.db
+        value: ./hamrah.db
       - key: CORS_ORIGINS
         value: https://jakshilton-ai.github.io
