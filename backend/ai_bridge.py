@@ -19,7 +19,7 @@ async def worker_health() -> dict:
                 "kronos": "not_connected", "message": "AI worker URL/token are not configured."}
     try:
         async with httpx.AsyncClient(timeout=6.0) as client:
-            response = await client.get(base + "/health")
+            response = await client.get(base + "/health", headers={"Authorization": f"Bearer {token}"})
             response.raise_for_status()
             data = response.json()
         data["status"] = "reachable"
