@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from ai_bridge import worker_health, call_worker, authorize_dashboard
 
 APP_VERSION = "0.2.0"
 DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("hamrah.db")))
@@ -218,3 +219,41 @@ def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
         )
     return {"id": trade_id, "status": "CLOSED", "pnl": round(pnl, 8),
             "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
+
+
+# Optional local AI engines. The inference worker stays on the user's own PC.
+class AIChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class AICandle(BaseModel):
+    timestamp: str
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(default=0, ge=0)
+
+
+class KronosForecastRequest(BaseModel):
+    candles: list[AICandle] = Field(min_length=32, max_length=512)
+    pred_len: int = Field(default=12, ge=1, le=48)
+    interval_minutes: int = Field(default=60, ge=1, le=1440)
+    sample_count: int = Field(default=1, ge=1, le=3)
+
+
+@app.get("/api/ai/status")
+async def ai_status():
+    return await worker_health()
+
+
+@app.post("/api/ai/ollama/chat")
+async def ai_ollama_chat(payload: AIChatRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    return await call_worker("/ollama/chat", {"message": payload.message})
+
+
+@app.post("/api/ai/kronos/forecast")
+async def ai_kronos_forecast(payload: KronosForecastRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    return await call_worker("/kronos/forecast", payload.model_dump())
