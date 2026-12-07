@@ -1,0 +1,220 @@
+"""HAMRAH AI TRADER API — safe market-data and paper-trading foundation.
+No exchange order endpoints exist in this version.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Literal
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+APP_VERSION = "0.2.0"
+DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("hamrah.db")))
+MAX_RISK_PCT = float(os.getenv("MAX_RISK_PCT", "1.0"))
+CORS_ORIGINS = [x.strip() for x in os.getenv(
+    "CORS_ORIGINS",
+    "https://jakshilton-ai.github.io,http://localhost:8000,http://127.0.0.1:8000"
+).split(",") if x.strip()]
+
+app = FastAPI(title="HAMRAH AI TRADER API", version=APP_VERSION,
+              description="Market data and simulated paper trading only. No live order execution.")
+app.add_middleware(
+    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type"]
+)
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def db() -> sqlite3.Connection:
+    con = sqlite3.connect(DB_PATH)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def init_db() -> None:
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    with db() as con:
+        con.execute("""
+            CREATE TABLE IF NOT EXISTS paper_trades (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
+                entry REAL NOT NULL, stop_loss REAL NOT NULL, size REAL NOT NULL,
+                risk_amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
+                exit_price REAL, pnl REAL, created_at TEXT NOT NULL, closed_at TEXT
+            )
+        """)
+
+
+@app.on_event("startup")
+def startup() -> None:
+    init_db()
+
+
+async def get_json(client: httpx.AsyncClient, url: str) -> dict:
+    response = await client.get(url)
+    response.raise_for_status()
+    return response.json()
+
+
+async def crypto_price(client: httpx.AsyncClient, symbol: str) -> dict:
+    data = await get_json(client, f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}")
+    return {"price": float(data["price"]), "quote": "USDT", "source": "Binance public market data"}
+
+
+async def gold_price(client: httpx.AsyncClient) -> dict:
+    data = await get_json(client, "https://api.gold-api.com/price/XAU")
+    return {"price": float(data["price"]), "quote": "USD/oz", "source": "Gold-API"}
+
+
+async def forex_price(client: httpx.AsyncClient) -> dict:
+    data = await get_json(client, "https://open.er-api.com/v6/latest/USD")
+    if data.get("result") != "success" or not data.get("rates", {}).get("EUR"):
+        raise ValueError("Forex provider returned no EUR rate")
+    return {"price": 1.0 / float(data["rates"]["EUR"]), "quote": "USD per EUR",
+            "source": "ExchangeRate-API (derived from USD base)"}
+
+
+async def market_item(client: httpx.AsyncClient, market: str, symbol: str, getter) -> dict:
+    try:
+        data = await getter(client)
+        return {"market": market, "symbol": symbol, **data,
+                "status": "live", "updated_at": now_iso(), "error": None}
+    except Exception as exc:
+        return {"market": market, "symbol": symbol, "price": None, "quote": None,
+                "source": None, "status": "unavailable", "updated_at": now_iso(),
+                "error": str(exc)[:180]}
+
+
+class RiskRequest(BaseModel):
+    balance: float = Field(gt=0)
+    entry: float = Field(gt=0)
+    stop_loss: float = Field(gt=0)
+    size: float = Field(gt=0)
+    max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=5)
+
+
+class PaperTradeRequest(RiskRequest):
+    market: Literal["Crypto", "Gold", "Forex"]
+    symbol: str = Field(min_length=2, max_length=20)
+    side: Literal["long", "short"]
+
+
+class CloseTradeRequest(BaseModel):
+    exit_price: float = Field(gt=0)
+
+
+def assess_risk(data: RiskRequest) -> dict:
+    if data.entry == data.stop_loss:
+        raise HTTPException(422, "قیمت ورود و حد ضرر نباید برابر باشند.")
+    risk_per_unit = abs(data.entry - data.stop_loss)
+    risk_amount = risk_per_unit * data.size
+    risk_pct = risk_amount / data.balance * 100
+    max_amount = data.balance * data.max_risk_pct / 100
+    allowed_size = max_amount / risk_per_unit
+    return {
+        "approved": risk_pct <= data.max_risk_pct,
+        "risk_amount": round(risk_amount, 8),
+        "risk_pct": round(risk_pct, 4),
+        "max_risk_amount": round(max_amount, 8),
+        "max_allowed_size": round(allowed_size, 8),
+        "limit_pct": data.max_risk_pct,
+        "message": "ریسک در محدوده مجاز است." if risk_pct <= data.max_risk_pct
+                   else "حجم معامله از سقف ریسک مجاز بیشتر است."
+    }
+
+
+@app.get("/")
+def root():
+    return {"name": "HAMRAH AI TRADER", "version": APP_VERSION,
+            "mode": "paper-trading-only", "live_execution": False}
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "ok", "version": APP_VERSION, "timestamp": now_iso(),
+            "live_trading": False, "database": "sqlite"}
+
+
+@app.get("/api/markets")
+async def markets():
+    timeout = httpx.Timeout(8.0, connect=5.0)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
+        jobs = [
+            market_item(client, "Crypto", "BTC/USDT", lambda c: crypto_price(c, "BTCUSDT")),
+            market_item(client, "Crypto", "ETH/USDT", lambda c: crypto_price(c, "ETHUSDT")),
+            market_item(client, "Gold", "XAU/USD", gold_price),
+            market_item(client, "Forex", "EUR/USD", forex_price),
+        ]
+        items = await asyncio.gather(*jobs)
+    return {"items": items, "as_of": now_iso(),
+            "notice": "قیمت‌ها از سرویس‌های عمومی دریافت می‌شوند؛ برای معامله به‌تنهایی کافی نیستند."}
+
+
+@app.get("/api/risk/config")
+def risk_config():
+    return {"max_risk_pct": MAX_RISK_PCT, "live_trading": False,
+            "rules": ["حداکثر ریسک پیش‌فرض هر معامله ۱٪", "حد ضرر الزامی",
+                      "معاملات فقط شبیه‌سازی می‌شوند"]}
+
+
+@app.post("/api/risk/check")
+def risk_check(payload: RiskRequest):
+    return assess_risk(payload)
+
+
+@app.get("/api/paper/trades")
+def list_paper_trades():
+    with db() as con:
+        rows = con.execute("SELECT * FROM paper_trades ORDER BY id DESC LIMIT 200").fetchall()
+    return {"items": [dict(row) for row in rows]}
+
+
+@app.post("/api/paper/trades")
+def create_paper_trade(payload: PaperTradeRequest):
+    risk = assess_risk(payload)
+    if not risk["approved"]:
+        raise HTTPException(400, detail={"message": risk["message"], "risk": risk})
+    if payload.side == "long" and payload.stop_loss >= payload.entry:
+        raise HTTPException(422, "برای Long، حد ضرر باید پایین‌تر از ورود باشد.")
+    if payload.side == "short" and payload.stop_loss <= payload.entry:
+        raise HTTPException(422, "برای Short، حد ضرر باید بالاتر از ورود باشد.")
+    with db() as con:
+        cur = con.execute(
+            """INSERT INTO paper_trades
+            (market,symbol,side,entry,stop_loss,size,risk_amount,created_at)
+            VALUES (?,?,?,?,?,?,?,?)""",
+            (payload.market, payload.symbol.upper(), payload.side, payload.entry,
+             payload.stop_loss, payload.size, risk["risk_amount"], now_iso())
+        )
+        trade_id = cur.lastrowid
+    return {"id": trade_id, "status": "OPEN", "risk": risk,
+            "message": "معامله آزمایشی ثبت شد؛ هیچ سفارشی به صرافی یا بروکر ارسال نشد."}
+
+
+@app.post("/api/paper/trades/{trade_id}/close")
+def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
+    with db() as con:
+        row = con.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "معامله پیدا نشد.")
+        if row["status"] != "OPEN":
+            raise HTTPException(409, "این معامله قبلاً بسته شده است.")
+        direction = 1 if row["side"] == "long" else -1
+        pnl = (payload.exit_price - row["entry"]) * row["size"] * direction
+        con.execute(
+            "UPDATE paper_trades SET status='CLOSED', exit_price=?, pnl=?, closed_at=? WHERE id=?",
+            (payload.exit_price, pnl, now_iso(), trade_id)
+        )
+    return {"id": trade_id, "status": "CLOSED", "pnl": round(pnl, 8),
+            "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
