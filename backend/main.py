@@ -162,6 +162,27 @@ async def markets():
             "notice": "قیمت‌ها از سرویس‌های عمومی دریافت می‌شوند؛ برای معامله به‌تنهایی کافی نیستند."}
 
 
+@app.get("/api/markets/klines")
+async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
+    allowed_symbols = {"BTCUSDT", "ETHUSDT"}
+    allowed_intervals = {"1m", "5m", "15m", "30m", "1h", "4h", "1d"}
+    if symbol not in allowed_symbols or interval not in allowed_intervals or not 32 <= limit <= 512:
+        raise HTTPException(422, "Unsupported symbol/interval or candle count (32–512).")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get("https://api.binance.com/api/v3/klines",
+                                        params={"symbol": symbol, "interval": interval, "limit": limit})
+            response.raise_for_status()
+            raw = response.json()
+        candles = [{"timestamp": datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat(),
+                    "open": float(row[1]), "high": float(row[2]), "low": float(row[3]),
+                    "close": float(row[4]), "volume": float(row[5])} for row in raw]
+        return {"symbol": symbol, "interval": interval, "candles": candles,
+                "source": "Binance public OHLCV", "count": len(candles)}
+    except Exception as exc:
+        raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
+
+
 @app.get("/api/risk/config")
 def risk_config():
     return {"max_risk_pct": MAX_RISK_PCT, "live_trading": False,
