@@ -1,0 +1,167 @@
+"""Private HAMRAH inference worker.
+Run on the Windows PC that owns the local Ollama and Kronos models.
+Expose only through a private tunnel; never port-forward this service openly.
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import sys
+from pathlib import Path
+from typing import Literal
+
+import httpx
+import pandas as pd
+from fastapi import FastAPI, Header, HTTPException
+from pydantic import BaseModel, Field
+
+ROOT = Path(__file__).resolve().parent
+KRONOS_REPO = Path(os.getenv("KRONOS_REPO", str(ROOT / "vendor" / "Kronos")))
+if not KRONOS_REPO.is_absolute():
+    KRONOS_REPO = ROOT / KRONOS_REPO
+TOKEN = os.getenv("HAMRAH_WORKER_TOKEN", "")
+OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
+KRONOS_TOKENIZER = os.getenv("KRONOS_TOKENIZER", "NeoQuasar/Kronos-Tokenizer-base")
+KRONOS_MODEL = os.getenv("KRONOS_MODEL", "NeoQuasar/Kronos-small")
+KRONOS_DEVICE = os.getenv("KRONOS_DEVICE", "cpu")
+app = FastAPI(title="HAMRAH Private AI Worker", version="0.1.0")
+_predictor = None
+_model_error: str | None = None
+
+
+def authorize(authorization: str | None) -> None:
+    if not TOKEN:
+        raise HTTPException(503, "HAMRAH_WORKER_TOKEN is not configured.")
+    supplied = authorization.removeprefix("Bearer ").strip() if authorization else ""
+    if not secrets.compare_digest(supplied, TOKEN):
+        raise HTTPException(401, "Unauthorized")
+
+
+async def ollama_tags() -> dict:
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        response = await client.get(f"{OLLAMA_URL}/api/tags")
+        response.raise_for_status()
+        return response.json()
+
+
+def load_kronos():
+    global _predictor, _model_error
+    if _predictor is not None:
+        return _predictor
+    try:
+        if not KRONOS_REPO.exists():
+            raise RuntimeError(f"Kronos source not found at {KRONOS_REPO}. Run setup_windows.ps1 first.")
+        sys.path.insert(0, str(KRONOS_REPO))
+        from model import Kronos, KronosPredictor, KronosTokenizer
+        tokenizer = KronosTokenizer.from_pretrained(KRONOS_TOKENIZER)
+        model = Kronos.from_pretrained(KRONOS_MODEL)
+        _predictor = KronosPredictor(model, tokenizer, device=KRONOS_DEVICE, max_context=512)
+        _model_error = None
+        return _predictor
+    except Exception as exc:
+        _model_error = str(exc)[:300]
+        raise
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+    system: str = Field(default="You are HAMRAH AI TRADER's research assistant. Explain uncertainty. Never promise profit or issue trade instructions as certainty.", max_length=2000)
+
+
+class Candle(BaseModel):
+    timestamp: str
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(default=0, ge=0)
+
+
+class ForecastRequest(BaseModel):
+    candles: list[Candle] = Field(min_length=32, max_length=512)
+    pred_len: int = Field(default=12, ge=1, le=48)
+    interval_minutes: int = Field(default=60, ge=1, le=1440)
+    sample_count: int = Field(default=1, ge=1, le=3)
+
+
+@app.get("/health")
+async def health(authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    ollama = "unavailable"
+    ollama_models = []
+    try:
+        tags = await ollama_tags()
+        ollama = "connected"
+        ollama_models = [m.get("name") for m in tags.get("models", [])]
+    except Exception:
+        pass
+    return {
+        "status": "ok",
+        "worker_token_configured": bool(TOKEN),
+        "ollama": ollama,
+        "ollama_url": "local",
+        "ollama_model": OLLAMA_MODEL,
+        "ollama_models": ollama_models,
+        "kronos": "loaded" if _predictor is not None else ("error" if _model_error else "not_loaded"),
+        "kronos_model": KRONOS_MODEL,
+        "kronos_device": KRONOS_DEVICE,
+        "kronos_error": _model_error,
+        "live_trading": False
+    }
+
+
+@app.post("/ollama/chat")
+async def chat(payload: ChatRequest, authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    body = {"model": OLLAMA_MODEL, "stream": False, "messages": [
+        {"role": "system", "content": payload.system},
+        {"role": "user", "content": payload.message}
+    ], "options": {"temperature": 0.2}}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0)) as client:
+            response = await client.post(f"{OLLAMA_URL}/api/chat", json=body)
+            response.raise_for_status()
+            data = response.json()
+        return {"model": data.get("model", OLLAMA_MODEL),
+                "response": data.get("message", {}).get("content", ""),
+                "done": data.get("done", False), "live_trading": False}
+    except Exception as exc:
+        raise HTTPException(502, f"Ollama unavailable: {str(exc)[:200]}")
+
+
+@app.post("/kronos/forecast")
+async def forecast(payload: ForecastRequest, authorization: str | None = Header(default=None)):
+    authorize(authorization)
+    try:
+        predictor = load_kronos()
+        rows = [c.model_dump() for c in payload.candles]
+        df = pd.DataFrame(rows)
+        df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True).dt.tz_localize(None)
+        if (df["high"] < df[["open", "close", "low"]].max(axis=1)).any():
+            raise HTTPException(422, "Invalid OHLC: high is below another candle field.")
+        if (df["low"] > df[["open", "close", "high"]].min(axis=1)).any():
+            raise HTTPException(422, "Invalid OHLC: low is above another candle field.")
+        df = df.rename(columns={"timestamp": "timestamps"})
+        df = df.sort_values("timestamps").drop_duplicates("timestamps").reset_index(drop=True)
+        if len(df) < 32:
+            raise HTTPException(422, "At least 32 unique candles are required.")
+        x_df = df[["open", "high", "low", "close", "volume"]].tail(512).reset_index(drop=True)
+        x_timestamp = df["timestamps"].tail(512).reset_index(drop=True)
+        last_time = x_timestamp.iloc[-1]
+        delta = pd.Timedelta(minutes=payload.interval_minutes)
+        y_timestamp = pd.Series([last_time + delta * (i + 1) for i in range(payload.pred_len)])
+        pred = predictor.predict(df=x_df, x_timestamp=x_timestamp, y_timestamp=y_timestamp,
+                                 pred_len=payload.pred_len, T=1.0, top_p=0.9,
+                                 sample_count=payload.sample_count)
+        result = []
+        for stamp, row in pred.iterrows():
+            result.append({"timestamp": str(stamp), **{k: float(v) for k, v in row.items()
+                                                       if k in ["open", "high", "low", "close", "volume"]}})
+        return {"model": KRONOS_MODEL, "device": KRONOS_DEVICE,
+                "forecast": result, "notice": "مدل پیش‌بینی قطعی قیمت نمی‌دهد؛ خروجی صرفاً پژوهشی است.",
+                "live_trading": False}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(503, f"Kronos forecast unavailable: {str(exc)[:240]}")

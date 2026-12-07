@@ -15,3 +15,9 @@ services:
         value: ./hamrah.db
       - key: CORS_ORIGINS
         value: https://jakshilton-ai.github.io
+      - key: AI_WORKER_URL
+        sync: false
+      - key: AI_WORKER_TOKEN
+        sync: false
+      - key: AI_DASHBOARD_TOKEN
+        sync: false

@@ -12,9 +12,10 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
+from ai_bridge import worker_health, call_worker, authorize_dashboard
 
 APP_VERSION = "0.2.0"
 DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("hamrah.db")))
@@ -161,6 +162,27 @@ async def markets():
             "notice": "قیمت‌ها از سرویس‌های عمومی دریافت می‌شوند؛ برای معامله به‌تنهایی کافی نیستند."}
 
 
+@app.get("/api/markets/klines")
+async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
+    allowed_symbols = {"BTCUSDT", "ETHUSDT"}
+    allowed_intervals = {"1m", "5m", "15m", "30m", "1h", "4h", "1d"}
+    if symbol not in allowed_symbols or interval not in allowed_intervals or not 32 <= limit <= 512:
+        raise HTTPException(422, "Unsupported symbol/interval or candle count (32–512).")
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            response = await client.get("https://api.binance.com/api/v3/klines",
+                                        params={"symbol": symbol, "interval": interval, "limit": limit})
+            response.raise_for_status()
+            raw = response.json()
+        candles = [{"timestamp": datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat(),
+                    "open": float(row[1]), "high": float(row[2]), "low": float(row[3]),
+                    "close": float(row[4]), "volume": float(row[5])} for row in raw]
+        return {"symbol": symbol, "interval": interval, "candles": candles,
+                "source": "Binance public OHLCV", "count": len(candles)}
+    except Exception as exc:
+        raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
+
+
 @app.get("/api/risk/config")
 def risk_config():
     return {"max_risk_pct": MAX_RISK_PCT, "live_trading": False,
@@ -218,3 +240,41 @@ def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
         )
     return {"id": trade_id, "status": "CLOSED", "pnl": round(pnl, 8),
             "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
+
+
+# Optional local AI engines. The inference worker stays on the user's own PC.
+class AIChatRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class AICandle(BaseModel):
+    timestamp: str
+    open: float = Field(gt=0)
+    high: float = Field(gt=0)
+    low: float = Field(gt=0)
+    close: float = Field(gt=0)
+    volume: float = Field(default=0, ge=0)
+
+
+class KronosForecastRequest(BaseModel):
+    candles: list[AICandle] = Field(min_length=32, max_length=512)
+    pred_len: int = Field(default=12, ge=1, le=48)
+    interval_minutes: int = Field(default=60, ge=1, le=1440)
+    sample_count: int = Field(default=1, ge=1, le=3)
+
+
+@app.get("/api/ai/status")
+async def ai_status():
+    return await worker_health()
+
+
+@app.post("/api/ai/ollama/chat")
+async def ai_ollama_chat(payload: AIChatRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    return await call_worker("/ollama/chat", {"message": payload.message})
+
+
+@app.post("/api/ai/kronos/forecast")
+async def ai_kronos_forecast(payload: KronosForecastRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    return await call_worker("/kronos/forecast", payload.model_dump())
