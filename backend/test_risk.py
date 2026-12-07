@@ -9,9 +9,9 @@ class RiskEngineTests(unittest.TestCase):
         self.assertEqual(result["risk_pct"], 0.1)
 
     def test_over_limit_is_rejected(self):
-        result = assess_risk(RiskRequest(balance=10000, entry=100, stop_loss=90, size=2))
+        result = assess_risk(RiskRequest(balance=10000, entry=100, stop_loss=90, size=20))
         self.assertFalse(result["approved"])
-        self.assertEqual(result["risk_pct"], 0.2)
+        self.assertEqual(result["risk_pct"], 2.0)
 
     def test_zero_distance_is_invalid(self):
         with self.assertRaises(Exception):
