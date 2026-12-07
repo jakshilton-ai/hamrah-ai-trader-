@@ -12,7 +12,7 @@ echo "This downloads/builds llama.cpp and downloads a ~491 MB GGUF model."
 echo "Keep at least 2 GB free and connect to Wi-Fi."
 pkg update -y
 pkg upgrade -y
-pkg install -y git cmake clang make pkg-config wget curl python
+pkg install -y git cmake clang make pkg-config wget curl python libandroid-spawn
 
 mkdir -p "$MODEL_DIR"
 if [ ! -d "$DASHBOARD/.git" ]; then
