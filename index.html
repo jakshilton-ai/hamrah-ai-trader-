@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#07111f">
+<title>HAMRAH AI TRADER</title>
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#07111f;--panel:#101d2e;--panel2:#14243a;--line:#24364e;--txt:#edf4ff;--muted:#91a4bd;--green:#32d49a;--red:#ff6b78;--gold:#e8bd59;--blue:#69a9ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% 0%,#173353 0,transparent 36%),var(--bg);color:var(--txt);font-family:Tahoma,Arial,sans-serif;line-height:1.6}
+.wrap{max-width:980px;margin:auto;padding:18px 14px 40px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}.brand{display:flex;gap:10px;align-items:center}.logo{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#32d49a,#2279bd);display:grid;place-items:center;font-weight:bold;color:#04111d}.brand h1{font-size:17px;margin:0;letter-spacing:.5px}.brand small{color:var(--muted);font-size:11px}.pill{border:1px solid #256c5a;color:#7ce6bb;background:#0d2b2a;padding:5px 10px;border-radius:30px;font-size:11px;white-space:nowrap}
+.hero{background:linear-gradient(135deg,#122b43,#102033 65%,#102b31);border:1px solid #29445f;border-radius:22px;padding:20px;margin-bottom:14px}.hero h2{margin:0 0 6px;font-size:21px}.hero p{margin:0;color:#b5c7dc;font-size:13px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}.card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:13px;min-width:0}.stat-label{color:var(--muted);font-size:11px}.stat-value{font-size:19px;font-weight:bold;margin-top:5px}.green{color:var(--green)}.gold{color:var(--gold)}.muted{color:var(--muted)}.section-title{font-size:15px;margin:22px 2px 10px}.markets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.market{cursor:pointer;text-align:right;transition:.15s}.market.active{border-color:var(--green);box-shadow:0 0 0 1px #32d49a44 inset}.market strong{display:block;font-size:14px}.market small{color:var(--muted);font-size:11px}.market .symbol{font-size:24px;margin-bottom:5px}.grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:12px}.bar{height:8px;background:#23354a;border-radius:10px;overflow:hidden;margin:8px 0}.bar span{display:block;height:100%;width:0;background:linear-gradient(90deg,#238d76,#42e0a7)}button{border:0;border-radius:12px;padding:11px 14px;background:var(--green);color:#052019;font-weight:bold;font-family:inherit;cursor:pointer}button.secondary{background:#20344b;color:#dceaff;border:1px solid #35516e}button.danger{background:#48232c;color:#ffdce0;border:1px solid #773743}input,select{width:100%;background:#091625;color:var(--txt);border:1px solid #30445e;border-radius:10px;padding:11px;font:inherit;margin:5px 0 10px}label{font-size:12px;color:#b4c6dc}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row>*{flex:1}.notice{border-right:3px solid var(--gold);background:#2b2619;color:#f5dfaa;padding:10px 12px;border-radius:10px;font-size:11px;margin-top:12px}.status{display:flex;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}.status:last-child{border:0}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-left:6px}.trade{padding:10px 0;border-bottom:1px solid var(--line);font-size:12px}.trade:last-child{border:0}.empty{color:var(--muted);font-size:12px;padding:12px 0}.footer{color:#71849d;font-size:10px;text-align:center;margin-top:24px}.tabs{display:flex;gap:8px;overflow:auto;padding-bottom:5px}.tabs button{white-space:nowrap}.tabs button.active{background:#d9fff0}.hidden{display:none!important}
+@media(max-width:650px){.stats{grid-template-columns:repeat(3,1fr)}.stat-value{font-size:15px}.markets{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}.hero h2{font-size:18px}.top{align-items:flex-start}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+ <div class="brand"><div class="logo">H</div><div><h1>HAMRAH AI TRADER</h1><small>نسخه اولیه همراه‌یار معاملاتی</small></div></div>
+ <span class="pill">● حالت آزمایشی امن</span>
+</header>
+<section class="hero">
+ <h2>مرکز فرماندهی هوشمند</h2>
+ <p>پایش سه بازار، ثبت معاملات مجازی و ارزیابی استراتژی‌ها؛ بدون نیاز به سرمایه واقعی.</p>
+ <div class="notice">این نسخه هنوز به قیمت زنده بازار یا صرافی متصل نیست. اعداد و معاملات آزمایشی، داده واقعی بازار محسوب نمی‌شوند.</div>
+</section>
+<div class="stats">
+ <div class="card"><div class="stat-label">سرمایه مجازی</div><div class="stat-value" id="balance">10,000</div><small class="muted">واحد آزمایشی</small></div>
+ <div class="card"><div class="stat-label">معاملات ثبت‌شده</div><div class="stat-value" id="count">0</div><small class="muted">معاملات کاغذی</small></div>
+ <div class="card"><div class="stat-label">سود/زیان بسته‌شده</div><div class="stat-value" id="pnl">0</div><small class="muted">واحد آزمایشی</small></div>
+</div>
+<h3 class="section-title">انتخاب بازار</h3>
+<div class="markets">
+ <div class="card market active" data-market="Crypto"><div class="symbol">₿</div><strong>ارز دیجیتال</strong><small>BTC / ETH · موتور در انتظار اتصال</small></div>
+ <div class="card market" data-market="Gold"><div class="symbol">◆</div><strong>طلا</strong><small>XAU/USD · موتور در انتظار اتصال</small></div>
+ <div class="card market" data-market="Forex"><div class="symbol">⇄</div><strong>فارکس</strong><small>EUR/USD · موتور در انتظار اتصال</small></div>
+</div>
+<h3 class="section-title">ابزارهای نسخه اول</h3>
+<div class="tabs">
+ <button class="active" data-tab="overview">وضعیت سیستم</button>
+ <button class="secondary" data-tab="newtrade">ثبت معامله مجازی</button>
+ <button class="secondary" data-tab="history">تاریخچه</button>
+ <button class="secondary" data-tab="settings">تنظیمات</button>
+</div>
+<section id="overview" class="tab card" style="margin-top:10px">
+ <div class="grid2">
+  <div>
+   <strong>وضعیت موتورهای تحلیلی</strong>
+   <div class="status"><span>Crypto Engine</span><span class="muted">در انتظار داده زنده</span></div>
+   <div class="status"><span>Gold Engine</span><span class="muted">در انتظار داده زنده</span></div>
+   <div class="status"><span>Forex Engine</span><span class="muted">در انتظار داده زنده</span></div>
+   <div class="status"><span>Risk Engine</span><span class="green">قوانین پایه فعال</span></div>
+  </div>
+  <div>
+   <strong>کنترل ریسک پایه</strong>
+   <div class="status"><span>ریسک پیشنهادی هر معامله</span><b>حداکثر ۱٪</b></div>
+   <div class="status"><span>معامله واقعی</span><b class="gold">غیرفعال</b></div>
+   <div class="status"><span>اتصال صرافی</span><b class="muted">ندارد</b></div>
+   <div class="bar"><span style="width:100%"></span></div>
+   <small class="muted">حفاظت نسخه آزمایشی</small>
+  </div>
+ </div>
+</section>
+<section id="newtrade" class="tab card hidden" style="margin-top:10px">
+ <strong>ثبت معامله آزمایشی</strong>
+ <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
+ <label>بازار</label><select id="tradeMarket"><option>Crypto</option><option>Gold</option><option>Forex</option></select>
+ <label>نماد</label><input id="symbol" value="BTC/USD" maxlength="20">
+ <div class="row"><div><label>قیمت ورود فرضی</label><input id="entry" type="number" min="0" step="any" placeholder="مثلاً 65000"></div><div><label>قیمت خروج فرضی</label><input id="exit" type="number" min="0" step="any" placeholder="مثلاً 66000"></div></div>
+ <div class="row"><div><label>جهت</label><select id="side"><option value="long">خرید (Long)</option><option value="short">فروش (Short)</option></select></div><div><label>اندازه موقعیت (واحد مجازی)</label><input id="size" type="number" min="0.000001" step="any" value="1"></div></div>
+ <button id="saveTrade">ثبت نتیجه معامله مجازی</button>
+ <div id="tradeMessage" class="muted" style="font-size:12px;margin-top:8px"></div>
+</section>
+<section id="history" class="tab card hidden" style="margin-top:10px">
+ <div class="row"><strong>تاریخچه معاملات</strong><button class="secondary" id="export">خروجی CSV</button></div>
+ <div id="trades"><div class="empty">هنوز معامله‌ای ثبت نشده است.</div></div>
+</section>
+<section id="settings" class="tab card hidden" style="margin-top:10px">
+ <strong>تنظیمات و ایمنی</strong>
+ <div class="status"><span>حالت آفلاین</span><b class="green">رابط و تاریخچه محلی</b></div>
+ <div class="status"><span>داده زنده</span><b class="gold">هنوز متصل نیست</b></div>
+ <div class="status"><span>معامله واقعی / API Key</span><b class="green">غیرفعال و پشتیبانی‌نشده</b></div>
+ <p class="muted" style="font-size:11px">اطلاعات این نسخه روی همین مرورگر ذخیره می‌شود. پاک‌کردن داده‌های سایت یا مرورگر ممکن است تاریخچه را حذف کند؛ مرتب خروجی CSV بگیر.</p>
+ <button class="danger" id="reset">بازنشانی تاریخچه آزمایشی</button>
+</section>
+<div class="footer">HAMRAH AI TRADER · MVP 0.1 · فقط آموزش و معاملات کاغذی · بدون تضمین سود</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const KEY='hamrah_mvp_trades_v1';
+let trades=[];try{trades=JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){trades=[]}
+let selected='Crypto';
+function persist(){localStorage.setItem(KEY,JSON.stringify(trades));render()}
+function render(){
+ $('count').textContent=trades.length;
+ const pnl=trades.reduce((a,t)=>a+t.pnl,0);
+ $('pnl').textContent=(pnl>0?'+':'')+pnl.toFixed(2);
+ $('pnl').className='stat-value '+(pnl>=0?'green':'');
+ $('balance').textContent=(10000+pnl).toLocaleString('en-US',{maximumFractionDigits:2});
+ $('trades').innerHTML=trades.length?trades.slice().reverse().map(t=>`<div class="trade"><b>${esc(t.symbol)}</b> · ${esc(t.market)} · ${t.side==='long'?'خرید':'فروش'}<br><span class="muted">ورود ${t.entry} ← خروج ${t.exit} · اندازه ${t.size}</span><br><b class="${t.pnl>=0?'green':'':''}">${t.pnl>=0?'+':''}${t.pnl.toFixed(2)} واحد مجازی</b> <span class="muted">· ${new Date(t.date).toLocaleString('fa-IR')}</span></div>`).join(''):'<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
+document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden')}));
+$('saveTrade').addEventListener('click',()=>{
+ const market=$('tradeMarket').value,symbol=$('symbol').value.trim(),entry=Number($('entry').value),exit=Number($('exit').value),size=Number($('size').value),side=$('side').value;
+ if(!symbol||!(entry>0)||!(exit>0)||!(size>0)){$('tradeMessage').textContent='لطفاً نماد، قیمت ورود، قیمت خروج و اندازه معتبر وارد کن.';return}
+ const pnl=(side==='long'?exit-entry:entry-exit)*size;
+ trades.push({market,symbol,entry,exit,size,side,pnl,date:new Date().toISOString()});persist();$('tradeMessage').textContent='نتیجه معامله مجازی در گوشی ذخیره شد؛ هیچ سفارشی به بازار ارسال نشده است.';$('entry').value='';$('exit').value='';
+});
+$('export').addEventListener('click',()=>{const rows=[['market','symbol','side','entry','exit','size','pnl','date'],...trades.map(t=>[t.market,t.symbol,t.side,t.entry,t.exit,t.size,t.pnl,t.date])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
+$('reset').addEventListener('click',()=>{if(confirm('تمام تاریخچه معاملات آزمایشی حذف شود؟')){trades=[];persist()}});
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+render();
+</script>
+</body></html>

@@ -1,0 +1,11 @@
+{
+  "name": "HAMRAH AI TRADER",
+  "short_name": "HAMRAH",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#07111f",
+  "theme_color": "#07111f",
+  "description": "داشبورد آزمایشی و آفلاین پایش بازار و ثبت معاملات کاغذی"
+}
