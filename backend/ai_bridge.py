@@ -1,0 +1,55 @@
+"""Server-side bridge from Render API to a private HAMRAH inference worker."""
+from __future__ import annotations
+
+import os
+import secrets
+import httpx
+from fastapi import HTTPException
+
+
+def worker_config() -> tuple[str, str]:
+    return (os.getenv("AI_WORKER_URL", "").rstrip("/"),
+            os.getenv("AI_WORKER_TOKEN", ""))
+
+
+async def worker_health() -> dict:
+    base, token = worker_config()
+    if not base or not token:
+        return {"status": "not_configured", "ollama": "not_connected",
+                "kronos": "not_connected", "message": "AI worker URL/token are not configured."}
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            response = await client.get(base + "/health")
+            response.raise_for_status()
+            data = response.json()
+        data["status"] = "reachable"
+        return data
+    except Exception as exc:
+        return {"status": "unreachable", "ollama": "unknown", "kronos": "unknown",
+                "message": str(exc)[:180]}
+
+
+async def call_worker(path: str, payload: dict) -> dict:
+    base, token = worker_config()
+    if not base or not token:
+        raise HTTPException(503, "AI worker is not configured on the server.")
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(150.0, connect=8.0)) as client:
+            response = await client.post(base + path, json=payload,
+                                         headers={"Authorization": f"Bearer {token}"})
+            if response.status_code in (401, 403):
+                raise HTTPException(502, "AI worker authentication failed.")
+            response.raise_for_status()
+            return response.json()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"AI worker request failed: {str(exc)[:180]}")
+
+
+def authorize_dashboard(supplied: str | None) -> None:
+    expected = os.getenv("AI_DASHBOARD_TOKEN", "")
+    if not expected:
+        raise HTTPException(503, "AI dashboard access token is not configured on the server.")
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(401, "Invalid AI dashboard token.")
