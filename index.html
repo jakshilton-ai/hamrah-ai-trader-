@@ -121,7 +121,7 @@ $('export').addEventListener('click',()=>{const rows=[['market','symbol','side',
 $('reset').addEventListener('click',()=>{if(confirm('تمام تاریخچه معاملات آزمایشی حذف شود؟')){trades=[];persist()}});
 const API_KEY='hamrah_api_base_v1';
 const apiInput=$('apiBase'), apiState=$('apiState'), quoteBox=$('marketQuotes');
-function apiBase(){return (apiInput.value||'').trim().replace(/\\/+$/,'')}
+function apiBase(){return (apiInput.value||'').trim().replace(/\/+$/,'')}
 function showApiState(message,ok=false){apiState.textContent=message;apiState.className=ok?'green':'gold'}
 function fmtPrice(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:6})}
 function renderQuotes(items){
