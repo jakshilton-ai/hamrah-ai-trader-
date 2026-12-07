@@ -36,6 +36,14 @@
  <div class="card market" data-market="Gold"><div class="symbol">◆</div><strong>طلا</strong><small>XAU/USD · موتور در انتظار اتصال</small></div>
  <div class="card market" data-market="Forex"><div class="symbol">⇄</div><strong>فارکس</strong><small>EUR/USD · موتور در انتظار اتصال</small></div>
 </div>
+<section class="card" id="livePanel" style="margin-top:12px">
+ <div class="row"><strong>اتصال به داده زنده بازار</strong><span id="apiState" class="gold">سرور هنوز تنظیم نشده</span></div>
+ <label for="apiBase">نشانی سرور API (پس از انتشار در Render وارد کن)</label>
+ <input id="apiBase" type="url" inputmode="url" placeholder="https://your-service.onrender.com">
+ <div class="row"><button id="saveApi" class="secondary">ذخیره نشانی</button><button id="refreshMarkets">دریافت قیمت‌ها</button></div>
+ <div id="marketQuotes" class="empty">برای دریافت قیمت واقعی، ابتدا سرور API باید منتشر و نشانی آن اینجا ذخیره شود.</div>
+ <small class="muted">قیمت‌ها فقط جهت پایش هستند؛ منبع و زمان دریافت نمایش داده می‌شود. در صورت قطع سرویس، قیمت ساختگی نمایش داده نخواهد شد.</small>
+</section>
 <h3 class="section-title">ابزارهای نسخه اول</h3>
 <div class="tabs">
  <button class="active" data-tab="overview">وضعیت سیستم</button>
@@ -111,6 +119,41 @@ $('saveTrade').addEventListener('click',()=>{
 });
 $('export').addEventListener('click',()=>{const rows=[['market','symbol','side','entry','exit','size','pnl','date'],...trades.map(t=>[t.market,t.symbol,t.side,t.entry,t.exit,t.size,t.pnl,t.date])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
 $('reset').addEventListener('click',()=>{if(confirm('تمام تاریخچه معاملات آزمایشی حذف شود؟')){trades=[];persist()}});
+const API_KEY='hamrah_api_base_v1';
+const apiInput=$('apiBase'), apiState=$('apiState'), quoteBox=$('marketQuotes');
+function apiBase(){return (apiInput.value||'').trim().replace(/\/+$/,'')}
+function showApiState(message,ok=false){apiState.textContent=message;apiState.className=ok?'green':'gold'}
+function fmtPrice(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:6})}
+function renderQuotes(items){
+ quoteBox.innerHTML=items.map(item=>{
+  const available=item.status==='live' && Number.isFinite(Number(item.price));
+  return '<div class="status"><span><b>'+esc(item.symbol)+'</b><br><small class="muted">'+esc(item.market)+' · '+esc(item.source||'منبع نامشخص')+'</small></span><span style="text-align:left"><b class="'+(available?'green':'gold')+'">'+(available?fmtPrice(item.price)+' '+esc(item.quote||''):'ناموجود')+'</b><br><small class="muted">'+esc(item.updated_at||'')+'</small></span></div>';
+ }).join('');
+}
+async function refreshMarkets(){
+ const base=apiBase();
+ if(!base){showApiState('نشانی سرور وارد نشده');quoteBox.textContent='ابتدا نشانی API منتشرشده را وارد و ذخیره کن.';return}
+ try{
+  showApiState('در حال بررسی اتصال…');
+  const health=await fetch(base+'/api/health',{cache:'no-store'});
+  if(!health.ok)throw new Error('HTTP '+health.status);
+  const h=await health.json();
+  if(h.live_trading!==false)throw new Error('وضعیت ایمنی سرور قابل تأیید نیست');
+  const response=await fetch(base+'/api/markets',{cache:'no-store'});
+  if(!response.ok)throw new Error('خطای دریافت قیمت‌ها: HTTP '+response.status);
+  const data=await response.json();
+  renderQuotes(data.items||[]);
+  showApiState('سرور متصل · فقط داده بازار و معاملات مجازی',true);
+ }catch(err){showApiState('اتصال ناموفق');quoteBox.textContent='دریافت داده ناموفق بود: '+String(err.message||err)}
+}
+$('saveApi').addEventListener('click',()=>{
+ const base=apiBase();
+ if(!/^https:\/\//i.test(base)){showApiState('نشانی باید با https:// شروع شود');return}
+ localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();
+});
+$('refreshMarkets').addEventListener('click',refreshMarkets);
+apiInput.value=localStorage.getItem(API_KEY)||'';
+if(apiInput.value)refreshMarkets();
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
 </script>

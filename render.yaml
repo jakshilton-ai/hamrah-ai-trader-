@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: hamrah-ai-trader-api
+    runtime: python
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: MAX_RISK_PCT
+        value: 1.0
+      - key: DATABASE_PATH
+        value: ./hamrah.db
+      - key: CORS_ORIGINS
+        value: https://jakshilton-ai.github.io
