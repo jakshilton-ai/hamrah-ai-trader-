@@ -137,7 +137,7 @@ function render(){
  $('pnl').textContent=(pnl>0?'+':'')+pnl.toFixed(2);
  $('pnl').className='stat-value '+(pnl>=0?'green':'');
  $('balance').textContent=(10000+pnl).toLocaleString('en-US',{maximumFractionDigits:2});
- $('trades').innerHTML=trades.length?trades.slice().reverse().map(t=>`<div class="trade"><b>${esc(t.symbol)}</b> · ${esc(t.market)} · ${t.side==='long'?'خرید':'فروش'}<br><span class="muted">ورود ${t.entry} ← خروج ${t.exit} · اندازه ${t.size}</span><br><b class="${t.pnl>=0?'green':'':''}">${t.pnl>=0?'+':''}${t.pnl.toFixed(2)} واحد مجازی</b> <span class="muted">· ${new Date(t.date).toLocaleString('fa-IR')}</span></div>`).join(''):'<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';
+ $('trades').innerHTML=trades.length?trades.slice().reverse().map(t=>`<div class="trade"><b>${esc(t.symbol)}</b> · ${esc(t.market)} · ${t.side==='long'?'خرید':'فروش'}<br><span class="muted">ورود ${t.entry} ← خروج ${t.exit} · اندازه ${t.size}</span><br><b class="${t.pnl>=0?'green':''}">${t.pnl>=0?'+':''}${t.pnl.toFixed(2)} واحد مجازی</b> <span class="muted">· ${new Date(t.date).toLocaleString('fa-IR')}</span></div>`).join(''):'<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
@@ -188,7 +188,7 @@ if(apiInput.value)refreshMarkets();
 const PHONE_AI_KEY='hamrah_phone_ai_url_v1';
 const phoneAIUrl=$('phoneAIUrl');
 phoneAIUrl.value=localStorage.getItem(PHONE_AI_KEY)||'http://127.0.0.1:8080';
-function phoneAIBase(){return phoneAIUrl.value.trim().replace(/\\/+$/,'')}
+function phoneAIBase(){return phoneAIUrl.value.trim().replace(/\/+$/,'')}
 $('phoneAIUrl').addEventListener('change',()=>localStorage.setItem(PHONE_AI_KEY,phoneAIBase()));
 async function checkPhoneAI(){
  const base=phoneAIBase();

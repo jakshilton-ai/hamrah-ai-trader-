@@ -14,7 +14,7 @@ services:
       - key: DATABASE_PATH
         value: ./hamrah.db
       - key: CORS_ORIGINS
-        value: https://jakshilton-ai.github.io
+        value: https://jakshilton-ai.github.io,http://127.0.0.1:8081,http://localhost:8081
       - key: AI_WORKER_URL
         sync: false
       - key: AI_WORKER_TOKEN
