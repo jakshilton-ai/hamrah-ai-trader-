@@ -68,9 +68,20 @@ async def get_json(client: httpx.AsyncClient, url: str) -> dict:
     return response.json()
 
 
+KRAKEN_PAIRS = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD"}
+
 async def crypto_price(client: httpx.AsyncClient, symbol: str) -> dict:
-    data = await get_json(client, f"https://api.binance.com/api/v3/ticker/price?symbol={symbol}")
-    return {"price": float(data["price"]), "quote": "USDT", "source": "Binance public market data"}
+    pair = KRAKEN_PAIRS[symbol]
+    response = await client.get("https://api.kraken.com/0/public/Ticker", params={"pair": pair})
+    response.raise_for_status()
+    payload = response.json()
+    if payload.get("error"):
+        raise ValueError("; ".join(payload["error"]))
+    result = payload.get("result", {})
+    ticker = next((value for key, value in result.items() if key != "last"), None)
+    if not ticker or not ticker.get("c"):
+        raise ValueError("Kraken returned no ticker data")
+    return {"price": float(ticker["c"][0]), "quote": "USD", "source": "Kraken public market data"}
 
 
 async def gold_price(client: httpx.AsyncClient) -> dict:
@@ -152,8 +163,8 @@ async def markets():
     timeout = httpx.Timeout(8.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
         jobs = [
-            market_item(client, "Crypto", "BTC/USDT", lambda c: crypto_price(c, "BTCUSDT")),
-            market_item(client, "Crypto", "ETH/USDT", lambda c: crypto_price(c, "ETHUSDT")),
+            market_item(client, "Crypto", "BTC/USD", lambda c: crypto_price(c, "BTCUSD")),
+            market_item(client, "Crypto", "ETH/USD", lambda c: crypto_price(c, "ETHUSD")),
             market_item(client, "Gold", "XAU/USD", gold_price),
             market_item(client, "Forex", "EUR/USD", forex_price),
         ]
@@ -164,21 +175,29 @@ async def markets():
 
 @app.get("/api/markets/klines")
 async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
-    allowed_symbols = {"BTCUSDT", "ETHUSDT"}
-    allowed_intervals = {"1m", "5m", "15m", "30m", "1h", "4h", "1d"}
-    if symbol not in allowed_symbols or interval not in allowed_intervals or not 32 <= limit <= 512:
+    allowed_symbols = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD"}
+    kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
+    if symbol not in allowed_symbols or interval not in kraken_intervals or not 32 <= limit <= 512:
         raise HTTPException(422, "Unsupported symbol/interval or candle count (32–512).")
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get("https://api.binance.com/api/v3/klines",
-                                        params={"symbol": symbol, "interval": interval, "limit": limit})
+            response = await client.get(
+                "https://api.kraken.com/0/public/OHLC",
+                params={"pair": allowed_symbols[symbol], "interval": kraken_intervals[interval]})
             response.raise_for_status()
-            raw = response.json()
-        candles = [{"timestamp": datetime.fromtimestamp(row[0] / 1000, timezone.utc).isoformat(),
+            payload = response.json()
+        if payload.get("error"):
+            raise ValueError("; ".join(payload["error"]))
+        result = payload.get("result", {})
+        raw = next((value for key, value in result.items() if key != "last"), [])
+        raw = raw[-limit:]
+        candles = [{"timestamp": datetime.fromtimestamp(float(row[0]), timezone.utc).isoformat(),
                     "open": float(row[1]), "high": float(row[2]), "low": float(row[3]),
-                    "close": float(row[4]), "volume": float(row[5])} for row in raw]
+                    "close": float(row[4]), "volume": float(row[6])} for row in raw]
+        if len(candles) < 32:
+            raise ValueError(f"Kraken returned only {len(candles)} candles")
         return {"symbol": symbol, "interval": interval, "candles": candles,
-                "source": "Binance public OHLCV", "count": len(candles)}
+                "source": "Kraken public OHLC", "count": len(candles)}
     except Exception as exc:
         raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
 
