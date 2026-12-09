@@ -54,7 +54,7 @@ def init_db() -> None:
                 risk_amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
                 exit_price REAL, pnl REAL, created_at TEXT NOT NULL, closed_at TEXT,
                 take_profit REAL, auto_manage INTEGER NOT NULL DEFAULT 1,
-                exit_reason TEXT, strategy TEXT
+                exit_reason TEXT, strategy TEXT, max_hold_minutes INTEGER NOT NULL DEFAULT 1440
             )
         """)
         columns = {row["name"] for row in con.execute("PRAGMA table_info(paper_trades)")}
@@ -63,6 +63,7 @@ def init_db() -> None:
             ("auto_manage", "INTEGER NOT NULL DEFAULT 1"),
             ("exit_reason", "TEXT"),
             ("strategy", "TEXT"),
+            ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"),
         ):
             if name not in columns:
                 con.execute(f"ALTER TABLE paper_trades ADD COLUMN {name} {definition}")
@@ -134,6 +135,7 @@ class PaperTradeRequest(RiskRequest):
     take_profit: float | None = Field(default=None, gt=0)
     auto_manage: bool = True
     strategy: str | None = Field(default=None, max_length=80)
+    max_hold_minutes: int = Field(default=1440, ge=1, le=10080)
 
 
 class CloseTradeRequest(BaseModel):
@@ -261,11 +263,11 @@ def create_paper_trade(payload: PaperTradeRequest):
         cur = con.execute(
             """INSERT INTO paper_trades
             (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
-             take_profit,auto_manage,strategy)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+             take_profit,auto_manage,strategy,max_hold_minutes)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
             (payload.market, payload.symbol.upper(), payload.side, payload.entry,
              payload.stop_loss, payload.size, risk["risk_amount"], now_iso(),
-             payload.take_profit, int(payload.auto_manage), payload.strategy)
+             payload.take_profit, int(payload.auto_manage), payload.strategy, payload.max_hold_minutes)
         )
         trade_id = cur.lastrowid
     return {"id": trade_id, "status": "OPEN", "risk": risk,
@@ -360,6 +362,7 @@ async def analyze_strategy(payload: StrategyRequest):
     entry = float(quote["price"])
     result["symbol"] = payload.symbol.replace("USD", "/USD")
     result["interval"] = payload.interval
+    result["max_hold_minutes"] = {"15m": 240, "1h": 1440, "4h": 2880, "1d": 10080}[payload.interval]
     result["entry_reference"] = entry
     if result.get("tradable"):
         distance = result["indicators"]["atr14"] * 1.5
@@ -396,8 +399,16 @@ async def monitor_paper_trades():
                 hit_stop = price <= row["stop_loss"] if row["side"] == "long" else price >= row["stop_loss"]
                 target = row.get("take_profit")
                 hit_target = target is not None and (price >= target if row["side"] == "long" else price <= target)
-                if hit_stop or hit_target:
-                    reason = "stop_loss" if hit_stop else "take_profit"
+                try:
+                    opened = datetime.fromisoformat(row["created_at"])
+                    if opened.tzinfo is None:
+                        opened = opened.replace(tzinfo=timezone.utc)
+                    age_minutes = (datetime.now(timezone.utc) - opened).total_seconds() / 60
+                except Exception:
+                    age_minutes = 0
+                hit_time = age_minutes >= int(row.get("max_hold_minutes") or 1440)
+                if hit_stop or hit_target or hit_time:
+                    reason = "stop_loss" if hit_stop else "take_profit" if hit_target else "time_exit"
                     direction = 1 if row["side"] == "long" else -1
                     pnl = (price-row["entry"])*row["size"]*direction
                     with db() as con:
