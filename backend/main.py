@@ -43,6 +43,24 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class PostgresCompatConnection:
+    """Small adapter so existing SQLite-style '?' placeholders work with psycopg."""
+    def __init__(self, connection):
+        self._connection = connection
+
+    def execute(self, query, params=()):
+        return self._connection.execute(query.replace("?", "%s"), params)
+
+    def commit(self):
+        return self._connection.commit()
+
+    def rollback(self):
+        return self._connection.rollback()
+
+    def close(self):
+        return self._connection.close()
+
+
 @contextmanager
 def db():
     """Use Neon PostgreSQL when DATABASE_URL is configured; retain SQLite fallback."""
@@ -52,7 +70,7 @@ def db():
             url = "postgresql://" + url[len("postgres://"): ]
         if "sslmode=" not in url:
             url += ("&" if "?" in url else "?") + "sslmode=require"
-        con = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
+        con = PostgresCompatConnection(psycopg.connect(url, row_factory=dict_row, connect_timeout=10))
         try:
             yield con
             con.commit()
