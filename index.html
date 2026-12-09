@@ -210,8 +210,9 @@ $('trades').addEventListener('click',async ev=>{const cancel=ev.target.closest('
 $('export').addEventListener('click',()=>{const rows=[['id','market','symbol','side','entry','stop_loss','exit_price','size','status','pnl','created_at'],...trades.map(t=>[t.id,t.market,t.symbol,t.side,t.entry,t.stop_loss,t.exit_price,t.size,t.status,t.pnl,t.created_at])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
 
 const API_KEY='hamrah_api_base_v1';
+const DEFAULT_API_BASE='https://hamrah-ai-trader-api.onrender.com';
 const apiInput=$('apiBase'), apiState=$('apiState'), quoteBox=$('marketQuotes');
-function apiBase(){return (apiInput.value||'').trim().replace(/\/+$/,'')}
+function apiBase(){return (apiInput.value||DEFAULT_API_BASE).trim().replace(/\/+$/,'')}
 function showApiState(message,ok=false){apiState.textContent=message;apiState.className=ok?'green':'gold'}
 function fmtPrice(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:6})}
 function renderQuotes(items){
@@ -260,8 +261,10 @@ $('saveApi').addEventListener('click',()=>{
  localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();loadPaperTrades();
 });
 $('refreshMarkets').addEventListener('click',refreshMarkets);
-apiInput.value=localStorage.getItem(API_KEY)||'https://hamrah-ai-trader-api.onrender.com';
-if(apiInput.value){refreshMarkets();loadPaperTrades();}
+apiInput.value=DEFAULT_API_BASE;
+localStorage.setItem(API_KEY,DEFAULT_API_BASE);
+showApiState('در حال اتصال خودکار به سرور HAMRAH…');
+refreshMarkets();loadPaperTrades();
 setInterval(refreshMarkets,30000);
 const PHONE_AI_KEY='hamrah_phone_ai_url_v1';
 const phoneAIUrl=$('phoneAIUrl');
