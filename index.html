@@ -116,7 +116,7 @@
 <section id="newtrade" class="tab card hidden" style="margin-top:10px">
  <div class="card" style="margin-bottom:14px;border-color:#32d49a">
   <strong>تحلیل هوشمند و پیشنهاد ورود</strong>
-  <p class="muted" style="font-size:11px">موتور پژوهشی HAMRAH با EMA، RSI، MACD، ATR و حجم، شرایط بازار را بررسی می‌کند. هیچ معامله‌ای بدون تأیید تو باز نمی‌شود.</p>
+  <p class="muted" style="font-size:11px">موتور پژوهشی HAMRAH با EMA، RSI، MACD، ATR و حجم، شرایط بازار را بررسی می‌کند. حالت خودکار فقط پس از فشردن دکمه شروع فعال می‌شود و فقط معامله مجازی انجام می‌دهد.</p>
   <div class="row">
    <div><label for="strategySymbol">نماد تحلیل</label><select id="strategySymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
    <div><label for="strategyInterval">بازه تحلیل</label><select id="strategyInterval"><option value="15m">۱۵ دقیقه</option><option value="1h" selected>۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
@@ -124,6 +124,17 @@
   <button id="analyzeStrategy">تحلیل بازار و ساخت پیشنهاد</button>
   <div id="strategyResult" class="empty">هنوز تحلیلی اجرا نشده است.</div>
   <small class="muted">نسخه فعلی تحلیل تکنیکال قاعده‌محور است؛ اتصال Ollama و Kronos هنوز جداگانه باید پیکربندی و آزمایش شود.</small>
+ </div>
+ <div class="card" style="margin-bottom:14px;border-color:#69a9ff">
+  <strong>انتخاب هوشمند بازار و معاملات خودکار آزمایشی</strong>
+  <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را در بازه یک‌ساعته بررسی می‌کند؛ اگر فرصت معتبر پیدا شود، فقط یک معامله مجازی با حد ضرر و هدف سود ثبت می‌کند. تا وقتی این حالت را شروع نکنی، معامله‌ای خودکار باز نمی‌شود.</p>
+  <div class="row">
+   <button id="startAutoPaper">شروع انتخاب و معامله خودکار</button>
+   <button id="stopAutoPaper" class="secondary" disabled>توقف خودکار</button>
+  </div>
+  <div id="autoPaperStatus" class="empty">حالت خودکار خاموش است. برای شروع، دکمه بالا را بزن.</div>
+  <div id="autoPaperRanking" class="muted" style="font-size:11px"></div>
+  <small class="muted">چرخه هر ۶۰ ثانیه هنگام باز بودن این صفحه اجرا می‌شود. با بستن صفحه، پایش مرورگری متوقف می‌شود. سود تضمین‌شده نیست؛ احتمال زیان و بسته‌شدن با حد ضرر وجود دارد.</small>
  </div>
  <strong>ثبت معامله آزمایشی</strong>
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
@@ -387,4 +398,55 @@ render();
  });
 })();
 </script>
+
+<script>
+/* User-controlled automatic paper mode: browser-driven, never live execution. */
+(function(){
+ const $=id=>document.getElementById(id);
+ const start=$('startAutoPaper'),stop=$('stopAutoPaper'),status=$('autoPaperStatus'),ranking=$('autoPaperRanking');
+ if(!start||!stop||!status||!ranking)return;
+ let timer=null,busy=false;
+ const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
+ function showScan(scan){
+  const rows=(scan&&scan.candidates)||[];
+  ranking.textContent=rows.map(x=>(x.symbol||x.scan_symbol)+' : '+(x.signal||'—')+' / اطمینان '+(x.confidence??'—')+'٪'+(x.tradable?' · آماده بررسی':' · بدون ورود')).join(' | ');
+ }
+ async function cycle(){
+  if(busy)return;busy=true;start.disabled=true;
+  status.textContent='در حال بررسی هم‌زمان کریپتو، طلا و فارکس…';
+  try{
+   const h=await fetch(base()+'/api/health',{cache:'no-store'});
+   if(!h.ok)throw new Error('سرور پاسخ نداد: HTTP '+h.status);
+   const health=await h.json();if(health.live_trading!==false)throw new Error('حالت معاملات واقعی غیرفعال تأیید نشد؛ چرخه متوقف شد.');
+   const r=await fetch(base()+'/api/paper/auto-cycle',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   const d=await r.json();if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
+   if(d.scan)showScan(d.scan);
+   if(d.selected)showScan({candidates:(d.scan&&d.scan.candidates)||[d.selected]});
+   if(d.action==='opened_paper_trade'){
+    const x=d.selected||{};
+    status.textContent='معامله مجازی خودکار باز شد: '+(x.symbol||'')+' · '+(x.side==='long'?'خرید':'فروش')+' · ورود '+(x.entry_reference??'—')+' · حد ضرر '+(x.stop_loss??'—')+' · هدف '+(x.take_profit??'—')+'. شناسه: '+(d.trade?.id??'—');
+   }else if(d.action==='manage_existing'){
+    status.textContent='معامله مجازی شماره '+d.trade.id+' در حال پایش است؛ تا بسته‌شدن آن معامله دیگری باز نمی‌شود.';
+   }else{
+    status.textContent='فرصت معتبر پیدا نشد؛ فعلاً معامله‌ای باز نشد. بازارها در چرخه بعد دوباره بررسی می‌شوند.';
+   }
+  }catch(e){
+   status.textContent='خطای چرخه خودکار: '+String(e.message||e);
+  }finally{busy=false;start.disabled=false;}
+ }
+ start.addEventListener('click',()=>{
+  if(timer)return;
+  start.disabled=true;stop.disabled=false;
+  status.textContent='حالت خودکار روشن شد؛ اولین بررسی آغاز می‌شود.';
+  cycle();
+  timer=setInterval(cycle,60000);
+ });
+ stop.addEventListener('click',()=>{
+  if(timer)clearInterval(timer);
+  timer=null;stop.disabled=true;start.disabled=false;
+  status.textContent='حالت خودکار متوقف شد. معامله مجازی باز احتمالی در چرخه‌های بعدی مدیریت نمی‌شود تا دوباره شروع کنی.';
+ });
+})();
+</script>
+
 </body></html>
