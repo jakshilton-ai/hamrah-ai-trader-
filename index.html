@@ -291,6 +291,7 @@ function drawCandles(candles){
  ctx.fillStyle='#91a4bd';ctx.textAlign='center';ctx.fillText('قدیمی‌تر',pad.l+25,h-5);ctx.fillText('جدیدتر',w-pad.r-25,h-5);
 }
 $('loadChart').addEventListener('click',loadChart);
+if(apiInput.value)loadChart();
 window.addEventListener('resize',()=>{if(window.__hamrahCandles)drawCandles(window.__hamrahCandles)});
 const originalDrawCandles=drawCandles;
 drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
