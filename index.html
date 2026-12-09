@@ -118,7 +118,7 @@
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
  <label>بازار</label><select id="tradeMarket"><option>Crypto</option><option>Gold</option><option>Forex</option></select>
  <label>نماد</label><input id="symbol" value="BTC/USD" maxlength="20">
- <div class="row"><div><label>قیمت ورود فرضی</label><input id="entry" type="number" min="0" step="any" placeholder="مثلاً 65000"></div><div><label>حد ضرر (اجباری)</label><input id="stopLoss" type="number" min="0" step="any" placeholder="قیمت حد ضرر"></div></div><div class="row"><div><label>قیمت خروج (اختیاری؛ برای بستن فوری)</label><input id="exit" type="number" min="0" step="any" placeholder="خالی بماند = باز"></div><div><label>اندازه موقعیت (واحد مجازی)</label><input id="size" type="number" min="0.000001" step="any" value="1"></div></div><div class="hidden" id="oldSizeMarker"></div></div>
+ <div class="row"><div><label>قیمت ورود فرضی</label><input id="entry" type="number" min="0" step="any" placeholder="مثلاً 65000"></div><div><label>حد ضرر (اجباری)</label><input id="stopLoss" type="number" min="0" step="any" placeholder="قیمت حد ضرر"></div></div><div class="row"><div><label>قیمت خروج (اختیاری؛ برای بستن فوری)</label><input id="exit" type="number" min="0" step="any" placeholder="خالی بماند = باز"></div><div><label>اندازه موقعیت (واحد مجازی)</label><input id="size" type="number" min="0.000001" step="any" value="1"></div></div>
  <div class="row"><div><label>جهت</label><select id="side"><option value="long">خرید (Long)</option><option value="short">فروش (Short)</option></select></div></div>
  <button id="saveTrade">ثبت نتیجه معامله مجازی</button>
  <div id="tradeMessage" class="muted" style="font-size:12px;margin-top:8px"></div>
@@ -177,7 +177,7 @@ $('saveTrade').addEventListener('click',async()=>{
   $('entry').value='';$('stopLoss').value='';$('exit').value='';
  }catch(e){await loadPaperTrades();$('tradeMessage').textContent='ثبت معامله ناموفق بود: '+String(e.message||e)}finally{$('saveTrade').disabled=false}
 });
-$('export').addEventListener('click',()=>{const rows=[['market','symbol','side','entry','exit','size','pnl','date'],...trades.map(t=>[t.market,t.symbol,t.side,t.entry,t.exit,t.size,t.pnl,t.date])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
+$('export').addEventListener('click',()=>{const rows=[['id','market','symbol','side','entry','stop_loss','exit_price','size','status','pnl','created_at'],...trades.map(t=>[t.id,t.market,t.symbol,t.side,t.entry,t.stop_loss,t.exit_price,t.size,t.status,t.pnl,t.created_at])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
 
 const API_KEY='hamrah_api_base_v1';
 const apiInput=$('apiBase'), apiState=$('apiState'), quoteBox=$('marketQuotes');
@@ -209,7 +209,7 @@ async function refreshMarkets(){
 $('saveApi').addEventListener('click',()=>{
  const base=apiBase();
  if(!/^https:\/\//i.test(base)){showApiState('نشانی باید با https:// شروع شود');return}
- localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();
+ localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();loadPaperTrades();
 });
 $('refreshMarkets').addEventListener('click',refreshMarkets);
 apiInput.value=localStorage.getItem(API_KEY)||'https://hamrah-ai-trader-api.onrender.com';
