@@ -26,7 +26,7 @@
  <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
 <div class="stats">
- <div class="card"><div class="stat-label">سرمایه مجازی</div><div class="stat-value" id="balance">10,000</div><small class="muted">واحد آزمایشی</small></div>
+ <div class="card"><div class="stat-label">سرمایه مجازی</div><div class="stat-value" id="balance">$1.00</div><small class="muted">دلار مجازی · سرمایه آغازین</small></div>
  <div class="card"><div class="stat-label">معاملات ثبت‌شده</div><div class="stat-value" id="count">0</div><small class="muted">معاملات کاغذی</small></div>
  <div class="card"><div class="stat-label">سود/زیان بسته‌شده</div><div class="stat-value" id="pnl">0</div><small class="muted">واحد آزمایشی</small></div>
 </div>
@@ -159,7 +159,7 @@ function render(){
  $('count').textContent=trades.length;
  $('pnl').textContent=(pnl>0?'+':'')+pnl.toFixed(2);
  $('pnl').className='stat-value '+(pnl>=0?'green':'');
- $('balance').textContent=(10000+pnl).toLocaleString('en-US',{maximumFractionDigits:2});
+ $('balance').textContent=(1+pnl).toLocaleString('en-US',{maximumFractionDigits:2});
  $('trades').innerHTML=trades.length?trades.map(t=>{const isClosed=t.status==='CLOSED';const result=Number(t.pnl||0);return `<div class="trade"><b>${esc(t.symbol)}</b> · ${esc(t.market)} · ${t.side==='long'?'خرید':'فروش'}<br><span class="muted">ورود ${t.entry} · حد ضرر ${t.stop_loss} · اندازه ${t.size}</span><br>${isClosed?`<b class="${result>=0?'green':''}">${result>=0?'+':''}${result.toFixed(2)} واحد مجازی</b> · خروج ${t.exit_price}`:`<b class="gold">باز · در انتظار قیمت خروج</b> <button class="secondary" data-close="${t.id}" style="padding:5px 9px;margin-right:8px">بستن معامله</button>`}<br><span class="muted">· ${new Date(t.created_at).toLocaleString('fa-IR')}</span></div>`}).join(''):'<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -178,7 +178,7 @@ $('analyzeStrategy').addEventListener('click',async()=>{
  $('analyzeStrategy').disabled=true;$('approveStrategy').classList.add('hidden');
  $('strategyResult').textContent='در حال دریافت داده و محاسبه شاخص‌ها…';
  try{
-  const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol,interval,balance:10000,max_risk_pct:1})});
+  const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol,interval,balance:1,max_risk_pct:1})});
   const d=await r.json();if(!r.ok)throw new Error(d.detail||'تحلیل ناموفق بود');
   strategyProposal=d;
   const ind=d.indicators||{};
@@ -195,7 +195,7 @@ $('approveStrategy').addEventListener('click',async()=>{
  const d=strategyProposal,base=apiBase();if(!d||!d.tradable||!base)return;
  $('approveStrategy').disabled=true;
  try{
-  const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:10000,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
+  const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
   const r=await fetch(base+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:(out.detail?.message||JSON.stringify(out.detail||out)));
   const immediateExit=$('exit').value.trim();if(immediateExit){const px=Number(immediateExit);if(!(px>0))throw new Error('قیمت خروج فوری معتبر نیست؛ معامله ثبت شد اما هنوز باز است.');await closePaperTrade(out.id,px);}
