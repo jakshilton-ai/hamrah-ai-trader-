@@ -171,39 +171,6 @@ async function loadPaperTrades(){
  catch(e){$('tradeMessage').textContent='خواندن معاملات از سرور ناموفق بود: '+String(e.message||e);}
 }
 let strategyProposal=null;
-$('analyzeStrategy').addEventListener('click',async()=>{
- const base=apiBase();
- if(!base){$('strategyResult').textContent='ابتدا اتصال سرور را برقرار کن.';return}
- const symbol=$('strategySymbol').value,interval=$('strategyInterval').value;
- $('analyzeStrategy').disabled=true;$('approveStrategy').classList.add('hidden');
- $('strategyResult').textContent='در حال دریافت داده و محاسبه شاخص‌ها…';
- try{
-  const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol,interval,balance:1,max_risk_pct:1})});
-  const d=await r.json();if(!r.ok)throw new Error(d.detail||'تحلیل ناموفق بود');
-  strategyProposal=d;
-  const ind=d.indicators||{};
-  const details='نماد: '+d.symbol+' · بازه: '+d.interval+'\nسیگنال: '+(d.signal==='long'?'خرید (Long)':d.signal==='short'?'فروش (Short)':'عدم ورود')+' · امتیاز هم‌جهتی: '+d.confidence+'٪\nقیمت مرجع: '+fmtPrice(d.entry_reference)+'\nEMA20: '+fmtPrice(ind.ema20)+' · EMA50: '+fmtPrice(ind.ema50)+' · RSI: '+ind.rsi14+' · ATR: '+fmtPrice(ind.atr14)+'\n';
-  if(d.tradable){
-   $('tradeMarket').value='Crypto';$('symbol').value=d.symbol.replace('USD','/USD');$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
-   $('strategyResult').textContent=details+'حد ضرر: '+fmtPrice(d.stop_loss)+'\nهدف سود: '+fmtPrice(d.take_profit)+'\nحجم مجازی: '+d.size+' · ریسک تقریبی: '+d.risk_amount+' · نسبت سود به ریسک: 1:2\n'+d.notice+'\nمقادیر فرم پایین به‌صورت خودکار تکمیل شدند.';
-   $('approveStrategy').classList.remove('hidden');
-  }else{$('entry').value='';$('stopLoss').value='';$('takeProfit').value='';$('size').value='';$('strategyResult').textContent=details+(d.reason||'شرایط ورود مهیا نیست.')+'\n'+d.notice;}
- }catch(e){strategyProposal=null;$('strategyResult').textContent='خطا در تحلیل: '+String(e.message||e)}
- finally{$('analyzeStrategy').disabled=false}
-});
-$('approveStrategy').addEventListener('click',async()=>{
- const d=strategyProposal,base=apiBase();if(!d||!d.tradable||!base)return;
- $('approveStrategy').disabled=true;
- try{
-  const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
-  const r=await fetch(base+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-  const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:(out.detail?.message||JSON.stringify(out.detail||out)));
-  const immediateExit=$('exit').value.trim();if(immediateExit){const px=Number(immediateExit);if(!(px>0))throw new Error('قیمت خروج فوری معتبر نیست؛ معامله ثبت شد اما هنوز باز است.');await closePaperTrade(out.id,px);}
-  $('strategyResult').textContent='پیشنهاد با تأیید تو به‌صورت معامله مجازی ثبت شد. شناسه: '+out.id+(immediateExit?' · با قیمت خروج فوری بسته شد.':' · پایش حد ضرر و هدف سود هنگام فعال‌بودن داشبورد انجام می‌شود.');$('tradeMessage').textContent=immediateExit?'معامله مجازی ثبت و با قیمت خروج فوری بسته شد.':'معامله مجازی ثبت شد و برای خروج خودکار پایش می‌شود.';$('exit').value='';
-  $('approveStrategy').classList.add('hidden');strategyProposal=null;await loadPaperTrades();
- }catch(e){$('strategyResult').textContent='ثبت ناموفق بود: '+String(e.message||e)}
- finally{$('approveStrategy').disabled=false}
-});
 async function monitorPaperTrades(){
  const base=apiBase();if(!base||document.hidden)return;
  try{
@@ -374,5 +341,50 @@ const originalDrawCandles=drawCandles;
 drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
+</script>
+<script>
+/* Independent, fail-safe paper-trading controls. */
+(function(){
+ const $=id=>document.getElementById(id);
+ const api=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
+ let proposal=null;
+ const analyze=$('analyzeStrategy'),approve=$('approveStrategy'),result=$('strategyResult');
+ if(!analyze||!approve||!result)return;
+ analyze.type='button'; analyze.disabled=false; analyze.removeAttribute('disabled');
+ analyze.style.opacity='1'; analyze.style.pointerEvents='auto';
+ const errText=x=>typeof x==='string'?x:(x&&x.message)||JSON.stringify(x||'خطای نامشخص');
+ analyze.addEventListener('click',async function(){
+  analyze.disabled=true; approve.classList.add('hidden'); proposal=null;
+  result.textContent='در حال اتصال به سرور و تحلیل داده زنده…';
+  try{
+   const base=api(),health=await fetch(base+'/api/health',{cache:'no-store'});
+   if(!health.ok)throw new Error('سرور پاسخ نداد: HTTP '+health.status);
+   const h=await health.json();if(h.live_trading!==false)throw new Error('حالت ایمن معاملات مجازی تأیید نشد.');
+   const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:$('strategySymbol').value,interval:$('strategyInterval').value,balance:1,max_risk_pct:1})});
+   const d=await r.json();if(!r.ok)throw new Error(errText(d.detail||d));
+   proposal=d;
+   const ind=d.indicators||{};
+   const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—');
+   if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
+   $('tradeMarket').value='Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
+   result.textContent=lines+'\\nحد ضرر: '+d.stop_loss+' · هدف سود: '+d.take_profit+' · حجم: '+d.size+' · ریسک حداکثر: ۰٫۰۱ دلار\\nاکنون دکمه تأیید و ثبت معامله مجازی را بزن.';
+   approve.classList.remove('hidden');approve.disabled=false;
+  }catch(e){result.textContent='تحلیل انجام نشد: '+errText(e)+'\\nنشانی سرور: '+api();}
+  finally{analyze.disabled=false;}
+ });
+ approve.addEventListener('click',async function(){
+  if(!proposal||!proposal.tradable)return;
+  approve.disabled=true;result.textContent='در حال ثبت معامله مجازی…';
+  try{
+   const d=proposal,body={market:'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
+   const r=await fetch(api()+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const out=await r.json();if(!r.ok)throw new Error(errText(out.detail||out));
+   result.textContent='معامله آزمایشی با موفقیت ثبت شد. شناسه: '+out.id+' · وضعیت: باز · سفارش واقعی ارسال نشده است.';
+   $('tradeMessage').textContent='معامله مجازی ثبت شد.';
+   approve.classList.add('hidden');proposal=null;
+   if(typeof loadPaperTrades==='function')await loadPaperTrades();
+  }catch(e){result.textContent='ثبت معامله ناموفق بود: '+errText(e);approve.disabled=false;}
+ });
+})();
 </script>
 </body></html>
