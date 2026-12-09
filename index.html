@@ -123,16 +123,17 @@
   </div>
   <button id="analyzeStrategy">تحلیل بازار و ساخت پیشنهاد</button>
   <div id="strategyResult" class="empty">هنوز تحلیلی اجرا نشده است.</div>
-  <button id="approveStrategy" class="hidden">تأیید پیشنهاد و ثبت معامله مجازی</button>
   <small class="muted">نسخه فعلی تحلیل تکنیکال قاعده‌محور است؛ اتصال Ollama و Kronos هنوز جداگانه باید پیکربندی و آزمایش شود.</small>
  </div>
  <strong>ثبت معامله آزمایشی</strong>
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
- <label>بازار</label><select id="tradeMarket"><option>Crypto</option><option>Gold</option><option>Forex</option></select>
- <label>نماد</label><input id="symbol" value="BTC/USD" maxlength="20">
- <div class="row"><div><label>قیمت ورود فرضی</label><input id="entry" type="number" min="0" step="any" placeholder="مثلاً 65000"></div><div><label>حد ضرر (اجباری)</label><input id="stopLoss" type="number" min="0" step="any" placeholder="قیمت حد ضرر"></div></div><div class="row"><div><label>قیمت خروج (اختیاری؛ برای بستن فوری)</label><input id="exit" type="number" min="0" step="any" placeholder="خالی بماند = باز"></div><div><label>اندازه موقعیت (واحد مجازی)</label><input id="size" type="number" min="0.000001" step="any" value="1"></div></div>
- <div class="row"><div><label>جهت</label><select id="side"><option value="long">خرید (Long)</option><option value="short">فروش (Short)</option></select></div></div>
- <button id="saveTrade">ثبت نتیجه معامله مجازی</button>
+ <label>بازار</label><select id="tradeMarket" disabled><option>Crypto</option></select>
+ <label>نماد انتخاب‌شده توسط موتور تحلیل</label><input id="symbol" value="BTC/USD" maxlength="20" readonly>
+ <div class="row"><div><label>قیمت ورود پیشنهادی (خودکار)</label><input id="entry" type="number" readonly placeholder="پس از تحلیل بازار تکمیل می‌شود"></div><div><label>حد ضرر پیشنهادی (خودکار)</label><input id="stopLoss" type="number" readonly placeholder="بر اساس نوسان بازار"></div></div>
+ <div class="row"><div><label>هدف سود و خروج خودکار (خودکار)</label><input id="takeProfit" type="number" readonly placeholder="پس از تحلیل بازار تکمیل می‌شود"></div><div><label>اندازه موقعیت پیشنهادی (خودکار)</label><input id="size" type="number" readonly placeholder="با سقف ریسک ۱٪"></div></div>
+ <div class="row"><div><label>جهت معامله (خودکار)</label><select id="side" disabled><option value="long">خرید (Long)</option><option value="short">فروش (Short)</option></select></div><div><label>قیمت خروج فوری (اختیاری)</label><input id="exit" type="number" min="0" step="any" placeholder="خالی = مدیریت خودکار تا حد ضرر/هدف سود"></div></div>
+ <small class="muted">ورود، حد ضرر، هدف سود، جهت و اندازه را موتور تحلیل تعیین می‌کند. هدف سود به‌صورت خودکار پایش می‌شود؛ قیمت خروج فوری فقط در صورت واردکردن دستی، معامله را همان لحظه می‌بندد.</small>
+ <button id="approveStrategy" class="hidden">تأیید پیشنهاد و ثبت معامله مجازی</button>
  <div id="tradeMessage" class="muted" style="font-size:12px;margin-top:8px"></div>
 </section>
 <section id="history" class="tab card hidden" style="margin-top:10px">
@@ -183,9 +184,10 @@ $('analyzeStrategy').addEventListener('click',async()=>{
   const ind=d.indicators||{};
   const details='نماد: '+d.symbol+' · بازه: '+d.interval+'\nسیگنال: '+(d.signal==='long'?'خرید (Long)':d.signal==='short'?'فروش (Short)':'عدم ورود')+' · امتیاز هم‌جهتی: '+d.confidence+'٪\nقیمت مرجع: '+fmtPrice(d.entry_reference)+'\nEMA20: '+fmtPrice(ind.ema20)+' · EMA50: '+fmtPrice(ind.ema50)+' · RSI: '+ind.rsi14+' · ATR: '+fmtPrice(ind.atr14)+'\n';
   if(d.tradable){
-   $('strategyResult').textContent=details+'حد ضرر: '+fmtPrice(d.stop_loss)+'\nهدف سود: '+fmtPrice(d.take_profit)+'\nحجم مجازی: '+d.size+' · ریسک تقریبی: '+d.risk_amount+' · نسبت سود به ریسک: 1:2\n'+d.notice;
+   $('tradeMarket').value='Crypto';$('symbol').value=d.symbol.replace('USD','/USD');$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
+   $('strategyResult').textContent=details+'حد ضرر: '+fmtPrice(d.stop_loss)+'\nهدف سود: '+fmtPrice(d.take_profit)+'\nحجم مجازی: '+d.size+' · ریسک تقریبی: '+d.risk_amount+' · نسبت سود به ریسک: 1:2\n'+d.notice+'\nمقادیر فرم پایین به‌صورت خودکار تکمیل شدند.';
    $('approveStrategy').classList.remove('hidden');
-  }else $('strategyResult').textContent=details+(d.reason||'شرایط ورود مهیا نیست.')+'\n'+d.notice;
+  }else{$('entry').value='';$('stopLoss').value='';$('takeProfit').value='';$('size').value='';$('strategyResult').textContent=details+(d.reason||'شرایط ورود مهیا نیست.')+'\n'+d.notice;}
  }catch(e){strategyProposal=null;$('strategyResult').textContent='خطا در تحلیل: '+String(e.message||e)}
  finally{$('analyzeStrategy').disabled=false}
 });
@@ -196,7 +198,8 @@ $('approveStrategy').addEventListener('click',async()=>{
   const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:10000,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
   const r=await fetch(base+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:(out.detail?.message||JSON.stringify(out.detail||out)));
-  $('strategyResult').textContent='پیشنهاد با تأیید تو به‌صورت معامله مجازی ثبت شد. شناسه: '+out.id+' · پایش حد ضرر، هدف سود و حداکثر زمان نگهداری هنگام فعال‌بودن داشبورد انجام می‌شود.';
+  const immediateExit=$('exit').value.trim();if(immediateExit){const px=Number(immediateExit);if(!(px>0))throw new Error('قیمت خروج فوری معتبر نیست؛ معامله ثبت شد اما هنوز باز است.');await closePaperTrade(out.id,px);}
+  $('strategyResult').textContent='پیشنهاد با تأیید تو به‌صورت معامله مجازی ثبت شد. شناسه: '+out.id+(immediateExit?' · با قیمت خروج فوری بسته شد.':' · پایش حد ضرر و هدف سود هنگام فعال‌بودن داشبورد انجام می‌شود.');$('tradeMessage').textContent=immediateExit?'معامله مجازی ثبت و با قیمت خروج فوری بسته شد.':'معامله مجازی ثبت شد و برای خروج خودکار پایش می‌شود.';$('exit').value='';
   $('approveStrategy').classList.add('hidden');strategyProposal=null;await loadPaperTrades();
  }catch(e){$('strategyResult').textContent='ثبت ناموفق بود: '+String(e.message||e)}
  finally{$('approveStrategy').disabled=false}
@@ -215,21 +218,6 @@ async function closePaperTrade(id,exitPrice){
  const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));await loadPaperTrades();return d;
 }
 $('trades').addEventListener('click',async ev=>{const b=ev.target.closest('[data-close]');if(!b)return;const value=prompt('قیمت خروج معامله را وارد کن:');if(value===null)return;const price=Number(value);if(!(price>0)){alert('قیمت خروج معتبر نیست.');return}b.disabled=true;try{await closePaperTrade(b.dataset.close,price);$('tradeMessage').textContent='معامله در سرور بسته و نتیجه آن ثبت شد.'}catch(e){alert('بستن معامله ناموفق بود: '+String(e.message||e));b.disabled=false}});
-$('saveTrade').addEventListener('click',async()=>{
- const market=$('tradeMarket').value,symbol=$('symbol').value.trim(),entry=Number($('entry').value),stopLoss=Number($('stopLoss').value),exitValue=$('exit').value.trim(),size=Number($('size').value),side=$('side').value;
- if(!symbol||!(entry>0)||!(stopLoss>0)||!(size>0)|| (exitValue!==''&&!(Number(exitValue)>0))){$('tradeMessage').textContent='نماد، ورود، حد ضرر و اندازه معتبر لازم است؛ خروج اختیاری است.';return}
- if((side==='long'&&stopLoss>=entry)||(side==='short'&&stopLoss<=entry)){$('tradeMessage').textContent='حد ضرر برای خرید باید پایین‌تر از ورود و برای فروش بالاتر از ورود باشد.';return}
- const base=apiBase();if(!base){$('tradeMessage').textContent='ابتدا اتصال سرور را برقرار کن.';return}
- const balance=10000+trades.filter(t=>t.status==='CLOSED').reduce((a,t)=>a+Number(t.pnl||0),0);
- $('saveTrade').disabled=true;$('tradeMessage').textContent='در حال بررسی ریسک و ثبت در پایگاه داده سرور…';
- try{
-  const r=await fetch(base+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({market,symbol,side,balance,entry,stop_loss:stopLoss,size,max_risk_pct:1})});
-  const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:(d.detail?.message||JSON.stringify(d.detail||d)));
-  if(exitValue!=='')await closePaperTrade(d.id,Number(exitValue));else await loadPaperTrades();
-  $('tradeMessage').textContent=exitValue!==''?'معامله در سرور ثبت و بسته شد؛ سود/زیان در داشبورد به‌روزرسانی شد.':'معامله باز در پایگاه داده سرور ثبت شد؛ برای بستن آن از تاریخچه استفاده کن.';
-  $('entry').value='';$('stopLoss').value='';$('exit').value='';
- }catch(e){await loadPaperTrades();$('tradeMessage').textContent='ثبت معامله ناموفق بود: '+String(e.message||e)}finally{$('saveTrade').disabled=false}
-});
 $('export').addEventListener('click',()=>{const rows=[['id','market','symbol','side','entry','stop_loss','exit_price','size','status','pnl','created_at'],...trades.map(t=>[t.id,t.market,t.symbol,t.side,t.entry,t.stop_loss,t.exit_price,t.size,t.status,t.pnl,t.created_at])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
 
 const API_KEY='hamrah_api_base_v1';
