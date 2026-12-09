@@ -147,7 +147,7 @@ class CloseTradeRequest(BaseModel):
 class StrategyRequest(BaseModel):
     symbol: Literal["BTCUSD", "ETHUSD"] = "BTCUSD"
     interval: Literal["15m", "1h", "4h", "1d"] = "1h"
-    balance: float = Field(default=10000, gt=0)
+    balance: float = Field(default=1, gt=0)
     max_risk_pct: float = Field(default=1.0, gt=0, le=1)
 
 
