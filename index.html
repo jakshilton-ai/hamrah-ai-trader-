@@ -149,8 +149,9 @@
  <div id="tradeMessage" class="muted" style="font-size:12px;margin-top:8px"></div>
 </section>
 <section id="history" class="tab card hidden" style="margin-top:10px">
- <div class="row"><strong>تاریخچه معاملات</strong><button class="secondary" id="export">خروجی CSV</button></div>
- <div id="trades"><div class="empty">هنوز معامله‌ای ثبت نشده است.</div></div>
+ <div class="row"><strong>تاریخچه معاملات</strong><div><button class="secondary" id="refreshHistory">به‌روزرسانی</button> <button class="secondary" id="export">خروجی CSV</button></div></div>
+ <div id="historyStatus" class="muted" style="font-size:12px">برای دریافت تاریخچه، در حال اتصال به سرور…</div>
+ <div id="trades"><div class="empty">در حال بارگذاری معاملات…</div></div>
 </section>
 <section id="settings" class="tab card hidden" style="margin-top:10px">
  <strong>تنظیمات و ایمنی</strong>
@@ -178,10 +179,23 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
 document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden');if(btn.dataset.tab==='history')loadPaperTrades()}));
 async function loadPaperTrades(){
- const base=apiBase();if(!base)return;
- try{const r=await fetch(base+'/api/paper/trades',{cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);trades=Array.isArray(d.items)?d.items:[];render();}
- catch(e){$('tradeMessage').textContent='خواندن معاملات از سرور ناموفق بود: '+String(e.message||e);}
+ const base=apiBase()||DEFAULT_API_BASE;
+ const status=$('historyStatus');
+ if(status)status.textContent='در حال دریافت تاریخچه از سرور…';
+ try{
+  const r=await fetch(base+'/api/paper/trades?ts='+Date.now(),{cache:'no-store'});
+  const d=await r.json();
+  if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'HTTP '+r.status);
+  if(!Array.isArray(d.items))throw new Error('پاسخ سرور فاقد فهرست معاملات است');
+  trades=d.items;
+  render();
+  if(status)status.textContent='اتصال موفق · '+trades.length+' معامله از پایگاه داده سرور دریافت شد.';
+ }catch(e){
+  if(status)status.textContent='خطا در دریافت تاریخچه: '+String(e.message||e);
+  $('trades').innerHTML='<div class="empty">دریافت تاریخچه ناموفق بود؛ دکمه به‌روزرسانی را بزنید.</div>';
+ }
 }
+$('refreshHistory')?.addEventListener('click',loadPaperTrades);
 let strategyProposal=null;
 async function monitorPaperTrades(){
  const base=apiBase(),panel=$('paperMonitorStatus');
