@@ -290,6 +290,127 @@ def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
             "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
 
 
+
+def _ema(values: list[float], period: int) -> float:
+    alpha = 2.0 / (period + 1)
+    value = values[0]
+    for item in values[1:]:
+        value = alpha * item + (1 - alpha) * value
+    return value
+
+
+def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) -> dict:
+    closes = [float(c["close"]) for c in candles]
+    highs = [float(c["high"]) for c in candles]
+    lows = [float(c["low"]) for c in candles]
+    volumes = [float(c.get("volume", 0)) for c in candles]
+    if len(closes) < 60:
+        raise HTTPException(422, "برای تحلیل معتبر حداقل ۶۰ کندل لازم است.")
+    ema20, ema50 = _ema(closes[-80:], 20), _ema(closes[-100:], 50)
+    gains, losses = [], []
+    for i in range(len(closes)-14, len(closes)):
+        delta = closes[i] - closes[i-1]
+        gains.append(max(delta, 0))
+        losses.append(max(-delta, 0))
+    avg_gain, avg_loss = sum(gains)/14, sum(losses)/14
+    rsi = 100.0 if avg_loss == 0 else 100 - (100 / (1 + avg_gain / avg_loss))
+    true_ranges = []
+    for i in range(len(closes)-14, len(closes)):
+        true_ranges.append(max(highs[i]-lows[i], abs(highs[i]-closes[i-1]), abs(lows[i]-closes[i-1])))
+    atr = sum(true_ranges) / len(true_ranges)
+    macd_line = _ema(closes[-80:], 12) - _ema(closes[-80:], 26)
+    macd_series = []
+    for i in range(26, len(closes)+1):
+        sample = closes[:i]
+        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))
+    macd_signal = _ema(macd_series[-30:], 9)
+    macd_hist = macd_line - macd_signal
+    avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
+    volume_ratio = volumes[-1] / avg_volume if avg_volume > 0 else 1.0
+    last = closes[-1]
+    long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio >= 0.8])
+    short_points = sum([ema20 < ema50, last < ema20, macd_hist < 0, 32 <= rsi <= 50, volume_ratio >= 0.8])
+    side = "long" if long_points >= 4 and long_points > short_points else "short" if short_points >= 4 and short_points > long_points else None
+    points = long_points if side == "long" else short_points if side == "short" else max(long_points, short_points)
+    common = {
+        "signal": side or "wait", "confidence": round(points * 20, 1),
+        "indicators": {"ema20": round(ema20, 8), "ema50": round(ema50, 8),
+            "rsi14": round(rsi, 2), "atr14": round(atr, 8),
+            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio, 3)},
+        "score": {"long": long_points, "short": short_points}, "entry_reference": last,
+        "notice": "تحلیل تکنیکال قاعده‌محور است؛ پیش‌بینی قطعی یا توصیه سرمایه‌گذاری نیست. پیشنهاد باید توسط کاربر تأیید شود."
+    }
+    if side is None or atr <= 0:
+        return {**common, "tradable": False, "reason": "هم‌جهتی کافی شاخص‌ها وجود ندارد؛ سیستم از ورود صرف‌نظر می‌کند."}
+    distance = atr * 1.5
+    risk_cash = balance * max_risk_pct / 100
+    return {**common, "tradable": True, "side": side,
+        "stop_loss": round(last-distance if side == "long" else last+distance, 8),
+        "take_profit": round(last+2*distance if side == "long" else last-2*distance, 8),
+        "size": round(risk_cash/distance, 8), "risk_amount": round(risk_cash, 8),
+        "risk_reward": 2.0, "strategy": "HAMRAH-TECH-v1"}
+
+
+@app.post("/api/strategy/analyze")
+async def analyze_strategy(payload: StrategyRequest):
+    candles_result = await market_klines(payload.symbol, payload.interval, 128)
+    result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        quote = await crypto_price(client, payload.symbol)
+    entry = float(quote["price"])
+    result["symbol"] = payload.symbol.replace("USD", "/USD")
+    result["interval"] = payload.interval
+    result["entry_reference"] = entry
+    if result.get("tradable"):
+        distance = result["indicators"]["atr14"] * 1.5
+        side = result["side"]
+        result["stop_loss"] = round(entry-distance if side == "long" else entry+distance, 8)
+        result["take_profit"] = round(entry+2*distance if side == "long" else entry-2*distance, 8)
+        result["size"] = round((payload.balance*payload.max_risk_pct/100)/distance, 8)
+        result["risk_amount"] = round(payload.balance*payload.max_risk_pct/100, 8)
+    return result
+
+
+@app.post("/api/paper/monitor")
+async def monitor_paper_trades():
+    with db() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT * FROM paper_trades WHERE status='OPEN' AND auto_manage=1"
+        ).fetchall()]
+    if not rows:
+        return {"checked": 0, "closed": [], "message": "هیچ معامله خودمدیریتی بازی وجود ندارد."}
+    closed = []
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        for row in rows:
+            try:
+                symbol = row["symbol"].replace("/", "").upper()
+                if row["market"] == "Crypto" and symbol in KRAKEN_PAIRS:
+                    quote = await crypto_price(client, symbol)
+                elif row["market"] == "Gold":
+                    quote = await gold_price(client)
+                elif row["market"] == "Forex":
+                    quote = await forex_price(client)
+                else:
+                    continue
+                price = float(quote["price"])
+                hit_stop = price <= row["stop_loss"] if row["side"] == "long" else price >= row["stop_loss"]
+                target = row.get("take_profit")
+                hit_target = target is not None and (price >= target if row["side"] == "long" else price <= target)
+                if hit_stop or hit_target:
+                    reason = "stop_loss" if hit_stop else "take_profit"
+                    direction = 1 if row["side"] == "long" else -1
+                    pnl = (price-row["entry"])*row["size"]*direction
+                    with db() as con:
+                        con.execute(
+                            "UPDATE paper_trades SET status='CLOSED',exit_price=?,pnl=?,closed_at=?,exit_reason=? WHERE id=? AND status='OPEN'",
+                            (price,pnl,now_iso(),reason,row["id"])
+                        )
+                    closed.append({"id":row["id"],"reason":reason,"exit_price":price,"pnl":round(pnl,8)})
+            except Exception:
+                continue
+    return {"checked":len(rows),"closed":closed,
+            "message":"پایش قیمت انجام شد؛ این پایش فقط معاملات مجازی را مدیریت می‌کند."}
+
 # Optional local AI engines. The inference worker stays on the user's own PC.
 class AIChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=4000)
