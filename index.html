@@ -357,7 +357,7 @@ render();
 /* Independent, fail-safe paper-trading controls. */
 (function(){
  const $=id=>document.getElementById(id);
- const api=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
+ const api=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\/+$/,''));
  let proposal=null;
  const analyze=$('analyzeStrategy'),approve=$('approveStrategy'),result=$('strategyResult');
  if(!analyze||!approve||!result)return;
@@ -406,7 +406,7 @@ render();
  const start=$('startAutoPaper'),stop=$('stopAutoPaper'),status=$('autoPaperStatus'),ranking=$('autoPaperRanking');
  if(!start||!stop||!status||!ranking)return;
  let timer=null,busy=false;
- const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
+ const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\/+$/,''));
  function showScan(scan){
   const rows=(scan&&scan.candidates)||[];
   ranking.textContent=rows.map(x=>(x.symbol||x.scan_symbol)+' : '+(x.signal||'—')+' / اطمینان '+(x.confidence??'—')+'٪'+(x.tradable?' · آماده بررسی':' · بدون ورود')).join(' | ');
