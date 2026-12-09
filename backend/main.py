@@ -145,7 +145,7 @@ class CloseTradeRequest(BaseModel):
 
 
 class StrategyRequest(BaseModel):
-    symbol: Literal["BTCUSD", "ETHUSD"] = "BTCUSD"
+    symbol: Literal["BTCUSD", "ETHUSD", "XAUUSD", "EURUSD"] = "BTCUSD"
     interval: Literal["15m", "1h", "4h", "1d"] = "1h"
     balance: float = Field(default=1, gt=0)
     max_risk_pct: float = Field(default=1.0, gt=0, le=1)
@@ -202,27 +202,55 @@ async def markets():
 async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
     allowed_symbols = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD"}
     kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
-    if symbol not in allowed_symbols or interval not in kraken_intervals or not 32 <= limit <= 512:
+    if symbol not in {**allowed_symbols, "XAUUSD": "XAUUSD=X", "EURUSD": "EURUSD=X"} or interval not in kraken_intervals or not 32 <= limit <= 512:
         raise HTTPException(422, "Unsupported symbol/interval or candle count (32–512).")
     try:
-        async with httpx.AsyncClient(timeout=10.0) as client:
-            response = await client.get(
-                "https://api.kraken.com/0/public/OHLC",
-                params={"pair": allowed_symbols[symbol], "interval": kraken_intervals[interval]})
-            response.raise_for_status()
-            payload = response.json()
-        if payload.get("error"):
-            raise ValueError("; ".join(payload["error"]))
-        result = payload.get("result", {})
-        raw = next((value for key, value in result.items() if key != "last"), [])
-        raw = raw[-limit:]
-        candles = [{"timestamp": datetime.fromtimestamp(float(row[0]), timezone.utc).isoformat(),
-                    "open": float(row[1]), "high": float(row[2]), "low": float(row[3]),
-                    "close": float(row[4]), "volume": float(row[6])} for row in raw]
-        if len(candles) < 32:
-            raise ValueError(f"Kraken returned only {len(candles)} candles")
+        async with httpx.AsyncClient(timeout=12.0, follow_redirects=True,
+                                     headers={"User-Agent": "Mozilla/5.0 HAMRAHResearch/1.0"}) as client:
+            if symbol in allowed_symbols:
+                response = await client.get(
+                    "https://api.kraken.com/0/public/OHLC",
+                    params={"pair": allowed_symbols[symbol], "interval": kraken_intervals[interval]})
+                response.raise_for_status()
+                payload = response.json()
+                if payload.get("error"):
+                    raise ValueError("; ".join(payload["error"]))
+                result = payload.get("result", {})
+                raw = next((value for key, value in result.items() if key != "last"), [])[-limit:]
+                candles = [{"timestamp": datetime.fromtimestamp(float(row[0]), timezone.utc).isoformat(),
+                            "open": float(row[1]), "high": float(row[2]), "low": float(row[3]),
+                            "close": float(row[4]), "volume": float(row[6])} for row in raw]
+                source = "Kraken public OHLC"
+            else:
+                if interval not in ("1h", "1d"):
+                    raise ValueError("Gold/Forex candles support 1h and 1d only.")
+                ticker = "XAUUSD=X" if symbol == "XAUUSD" else "EURUSD=X"
+                period = "1mo" if interval == "1h" else "6mo"
+                response = await client.get(
+                    f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}",
+                    params={"range": period, "interval": interval})
+                response.raise_for_status()
+                chart = response.json().get("chart", {})
+                if chart.get("error") or not chart.get("result"):
+                    raise ValueError("Yahoo Finance returned no candle data.")
+                result = chart["result"][0]
+                quote = result["indicators"]["quote"][0]
+                stamps = result.get("timestamp", [])
+                candles = []
+                for i, stamp in enumerate(stamps):
+                    vals = [quote.get(k, [None] * len(stamps))[i] for k in ("open", "high", "low", "close")]
+                    if any(v is None for v in vals):
+                        continue
+                    volumes = quote.get("volume") or [0] * len(stamps)
+                    candles.append({"timestamp": datetime.fromtimestamp(float(stamp), timezone.utc).isoformat(),
+                                    "open": float(vals[0]), "high": float(vals[1]), "low": float(vals[2]),
+                                    "close": float(vals[3]), "volume": float(volumes[i] or 0)})
+                candles = candles[-limit:]
+                source = "Yahoo Finance chart data"
+        if len(candles) < 60:
+            raise ValueError(f"Only {len(candles)} valid candles; at least 60 are required.")
         return {"symbol": symbol, "interval": interval, "candles": candles,
-                "source": "Kraken public OHLC", "count": len(candles)}
+                "source": source, "count": len(candles)}
     except Exception as exc:
         raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
 
@@ -359,9 +387,14 @@ async def analyze_strategy(payload: StrategyRequest):
     candles_result = await market_klines(payload.symbol, payload.interval, 128)
     result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
     async with httpx.AsyncClient(timeout=8.0) as client:
-        quote = await crypto_price(client, payload.symbol)
+        if payload.symbol in ("BTCUSD", "ETHUSD"):
+            quote = await crypto_price(client, payload.symbol)
+        elif payload.symbol == "XAUUSD":
+            quote = await gold_price(client)
+        else:
+            quote = await forex_price(client)
     entry = float(quote["price"])
-    result["symbol"] = payload.symbol.replace("USD", "/USD")
+    result["symbol"] = {"BTCUSD":"BTC/USD","ETHUSD":"ETH/USD","XAUUSD":"XAU/USD","EURUSD":"EUR/USD"}[payload.symbol]
     result["interval"] = payload.interval
     result["max_hold_minutes"] = {"15m": 240, "1h": 1440, "4h": 2880, "1d": 10080}[payload.interval]
     result["entry_reference"] = entry
@@ -372,8 +405,13 @@ async def analyze_strategy(payload: StrategyRequest):
         result["take_profit"] = round(entry+2*distance if side == "long" else entry-2*distance, 8)
         actual_risk_per_unit = abs(entry - result["stop_loss"])
         raw_size = (payload.balance*payload.max_risk_pct/100) / actual_risk_per_unit
+        # Conservative paper-only sizing: never exceed 1x notional versus virtual balance.
+        raw_size = min(raw_size, payload.balance / entry)
         result["size"] = math.floor(raw_size * 100000000) / 100000000
         result["risk_amount"] = round(actual_risk_per_unit * result["size"], 8)
+        if result["size"] <= 0:
+            result["tradable"] = False
+            result["reason"] = "Position size is too small for the virtual $1 balance."
     return result
 
 
@@ -424,6 +462,55 @@ async def monitor_paper_trades():
                 continue
     return {"checked":len(rows),"closed":closed,
             "message":"پایش قیمت انجام شد؛ این پایش فقط معاملات مجازی را مدیریت می‌کند."}
+
+
+@app.post("/api/strategy/scan")
+async def scan_strategies():
+    """Compare crypto, gold and forex using the same 1h technical rules."""
+    candidates = []
+    failures = []
+    for symbol, market in (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"),
+                           ("XAUUSD", "Gold"), ("EURUSD", "Forex")):
+        try:
+            item = await analyze_strategy(StrategyRequest(symbol=symbol, interval="1h",
+                                                           balance=1.0, max_risk_pct=1.0))
+            item["market"] = market
+            item["scan_symbol"] = symbol
+            candidates.append(item)
+        except Exception as exc:
+            failures.append({"symbol": symbol, "error": str(exc.detail if isinstance(exc, HTTPException) else exc)[:180]})
+    tradable = [x for x in candidates if x.get("tradable") and x.get("size", 0) > 0]
+    tradable.sort(key=lambda x: (x.get("confidence", 0),
+                                 x.get("indicators", {}).get("volume_ratio", 0)), reverse=True)
+    return {"as_of": now_iso(), "interval": "1h", "candidates": candidates,
+            "best": tradable[0] if tradable else None, "failures": failures,
+            "notice": "Technical ranking is research only; returns are not guaranteed. Paper trading only."}
+
+
+@app.post("/api/paper/auto-cycle")
+async def paper_auto_cycle():
+    """Manage an open paper trade; if flat, scan all markets and open the top valid setup."""
+    monitor = await monitor_paper_trades()
+    with db() as con:
+        opened = con.execute("SELECT id,market,symbol,side,entry,stop_loss,take_profit FROM paper_trades WHERE status='OPEN'").fetchone()
+    if opened:
+        return {"action": "manage_existing", "trade": dict(opened),
+                "monitor": monitor, "message": "An open paper trade is being managed; no overlapping trade opened."}
+    scan = await scan_strategies()
+    best = scan.get("best")
+    if not best:
+        return {"action": "wait", "scan": scan, "monitor": monitor,
+                "message": "No valid entry setup was found in available markets."}
+    payload = PaperTradeRequest(
+        market=best["market"], symbol=best["symbol"], side=best["side"],
+        balance=1.0, entry=best["entry_reference"], stop_loss=best["stop_loss"],
+        take_profit=best["take_profit"], size=best["size"], max_risk_pct=1.0,
+        auto_manage=True, strategy="HAMRAH-AUTO-TECH-v1",
+        max_hold_minutes=best.get("max_hold_minutes", 1440))
+    created = create_paper_trade(payload)
+    return {"action": "opened_paper_trade", "trade": created, "selected": best,
+            "monitor": monitor,
+            "message": "Best valid setup opened automatically in the paper account only."}
 
 # Optional local AI engines. The inference worker stays on the user's own PC.
 class AIChatRequest(BaseModel):
