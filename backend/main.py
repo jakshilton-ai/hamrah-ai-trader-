@@ -303,6 +303,23 @@ def create_paper_trade(payload: PaperTradeRequest):
             "message": "معامله آزمایشی ثبت شد؛ هیچ سفارشی به صرافی یا بروکر ارسال نشد."}
 
 
+@app.post("/api/paper/trades/{trade_id}/cancel")
+def cancel_paper_trade(trade_id: int):
+    """Cancel an open paper trade without fabricating an exit price or PnL."""
+    with db() as con:
+        row = con.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "معامله پیدا نشد.")
+        if row["status"] != "OPEN":
+            raise HTTPException(409, "این معامله قبلاً تعیین تکلیف شده است.")
+        con.execute(
+            "UPDATE paper_trades SET status='CANCELLED', auto_manage=0, closed_at=?, exit_reason=? WHERE id=? AND status='OPEN'",
+            (now_iso(), "manual_cancel", trade_id)
+        )
+    return {"id": trade_id, "status": "CANCELLED",
+            "message": "معامله آزمایشی لغو شد؛ قیمت خروج و سود/زیان ساختگی ثبت نشد."}
+
+
 @app.post("/api/paper/trades/{trade_id}/close")
 def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
     with db() as con:
