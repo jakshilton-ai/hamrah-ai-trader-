@@ -496,6 +496,20 @@ async def paper_auto_cycle():
     if opened:
         return {"action": "manage_existing", "trade": dict(opened),
                 "monitor": monitor, "message": "An open paper trade is being managed; no overlapping trade opened."}
+    with db() as con:
+        last_trade = con.execute("SELECT created_at FROM paper_trades ORDER BY id DESC LIMIT 1").fetchone()
+    if last_trade:
+        try:
+            last_opened = datetime.fromisoformat(last_trade["created_at"])
+            if last_opened.tzinfo is None:
+                last_opened = last_opened.replace(tzinfo=timezone.utc)
+            elapsed = (datetime.now(timezone.utc) - last_opened).total_seconds() / 60
+            if elapsed < 60:
+                return {"action": "cooldown", "remaining_minutes": round(60 - elapsed, 1),
+                        "monitor": monitor,
+                        "message": "برای جلوگیری از معامله‌گری بیش‌ازحد، پس از هر ورود یک ساعت مکث اعمال می‌شود."}
+        except Exception:
+            pass
     scan = await scan_strategies()
     best = scan.get("best")
     if not best:
