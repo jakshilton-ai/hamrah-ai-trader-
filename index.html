@@ -193,10 +193,10 @@ $('approveStrategy').addEventListener('click',async()=>{
  const d=strategyProposal,base=apiBase();if(!d||!d.tradable||!base)return;
  $('approveStrategy').disabled=true;
  try{
-  const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:10000,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1'};
+  const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:10000,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
   const r=await fetch(base+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:(out.detail?.message||JSON.stringify(out.detail||out)));
-  $('strategyResult').textContent='پیشنهاد با تأیید تو به‌صورت معامله مجازی ثبت شد. شناسه: '+out.id+' · پایش حد ضرر و هدف سود هنگام فعال‌بودن داشبورد انجام می‌شود.';
+  $('strategyResult').textContent='پیشنهاد با تأیید تو به‌صورت معامله مجازی ثبت شد. شناسه: '+out.id+' · پایش حد ضرر، هدف سود و حداکثر زمان نگهداری هنگام فعال‌بودن داشبورد انجام می‌شود.';
   $('approveStrategy').classList.add('hidden');strategyProposal=null;await loadPaperTrades();
  }catch(e){$('strategyResult').textContent='ثبت ناموفق بود: '+String(e.message||e)}
  finally{$('approveStrategy').disabled=false}
@@ -206,7 +206,7 @@ async function monitorPaperTrades(){
  try{
   const r=await fetch(base+'/api/paper/monitor',{method:'POST',cache:'no-store'});
   if(!r.ok)return;const d=await r.json();
-  if((d.closed||[]).length){$('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+d.closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':'هدف سود')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');await loadPaperTrades()}
+  if((d.closed||[]).length){$('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+d.closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':x.reason==='take_profit'?'هدف سود':'پایان زمان نگهداری')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');await loadPaperTrades()}
  }catch(e){}
 }
 setInterval(monitorPaperTrades,30000);
