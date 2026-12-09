@@ -176,7 +176,7 @@ function render(){
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
-document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden')}));
+document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden');if(btn.dataset.tab==='history')loadPaperTrades()}));
 async function loadPaperTrades(){
  const base=apiBase();if(!base)return;
  try{const r=await fetch(base+'/api/paper/trades',{cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);trades=Array.isArray(d.items)?d.items:[];render();}
@@ -192,9 +192,9 @@ async function monitorPaperTrades(){
   if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
   const closed=Array.isArray(d.closed)?d.closed:[];
   if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="green">'+(d.checked>0?'فعال · '+d.checked+' معامله در حال پایش':'فعال · معامله بازی برای پایش نیست')+'</b>';
+  await loadPaperTrades();
   if(closed.length){
    $('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':x.reason==='take_profit'?'هدف سود':'پایان زمان نگهداری')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');
-   await loadPaperTrades();
   }
  }catch(e){
   if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="gold">خطا در پایش: '+String(e.message||e).slice(0,100)+'</b>';
