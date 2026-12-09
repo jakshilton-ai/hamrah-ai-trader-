@@ -14,8 +14,14 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-import psycopg
-from psycopg.rows import dict_row
+# psycopg is needed only when DATABASE_URL selects PostgreSQL.
+# Keep SQLite mode importable even if a stale Render build omitted this optional driver.
+try:
+    import psycopg
+    from psycopg.rows import dict_row
+except ModuleNotFoundError:
+    psycopg = None
+    dict_row = None
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -25,6 +31,8 @@ APP_VERSION = "0.2.0"
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("hamrah.db")))
 USE_POSTGRES = bool(DATABASE_URL)
+if USE_POSTGRES and psycopg is None:
+    raise RuntimeError("DATABASE_URL is configured but psycopg is missing. Rebuild with backend/requirements.txt.");
 MAX_RISK_PCT = float(os.getenv("MAX_RISK_PCT", "1.0"))
 CORS_ORIGINS = [x.strip() for x in os.getenv(
     "CORS_ORIGINS",
