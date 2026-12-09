@@ -98,9 +98,9 @@
  <div class="grid2">
   <div>
    <strong>وضعیت موتورهای تحلیلی</strong>
-   <div class="status"><span>Crypto Engine</span><span class="muted">در انتظار داده زنده</span></div>
-   <div class="status"><span>Gold Engine</span><span class="muted">در انتظار داده زنده</span></div>
-   <div class="status"><span>Forex Engine</span><span class="muted">در انتظار داده زنده</span></div>
+   <div class="status"><span>Crypto Engine</span><span id="engineCrypto" class="gold">در حال بررسی داده زنده…</span></div>
+   <div class="status"><span>Gold Engine</span><span id="engineGold" class="gold">در حال بررسی داده زنده…</span></div>
+   <div class="status"><span>Forex Engine</span><span id="engineForex" class="gold">در حال بررسی داده زنده…</span></div>
    <div class="status"><span>Risk Engine</span><span class="green">قوانین پایه فعال</span></div>
   </div>
   <div>
@@ -226,8 +226,26 @@ function apiBase(){return (apiInput.value||'').trim().replace(/\/+$/,'')}
 function showApiState(message,ok=false){apiState.textContent=message;apiState.className=ok?'green':'gold'}
 function fmtPrice(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:6})}
 function renderQuotes(items){
+ const live=item=>item && item.status==='live' && item.price!==null && Number.isFinite(Number(item.price));
+ const crypto=items.filter(x=>x.market==='Crypto');
+ const states={
+  Crypto:crypto.length>0 && crypto.every(live),
+  Gold:items.some(x=>x.market==='Gold' && live(x)),
+  Forex:items.some(x=>x.market==='Forex' && live(x))
+ };
+ [['Crypto','engineCrypto'],['Gold','engineGold'],['Forex','engineForex']].forEach(([market,id])=>{
+  const el=$(id),ok=states[market];
+  el.textContent=ok?'داده زنده فعال':'داده زنده در دسترس نیست';
+  el.className=ok?'green':'gold';
+ });
+ document.querySelectorAll('.market').forEach(card=>{
+  const market=card.dataset.market,small=card.querySelector('small');
+  if(small)small.textContent=market==='Crypto'?'BTC / ETH · '+(states.Crypto?'داده زنده فعال':'در انتظار داده زنده'):
+   market==='Gold'?'XAU/USD · '+(states.Gold?'داده زنده فعال':'در انتظار داده زنده'):
+   'EUR/USD · '+(states.Forex?'داده زنده فعال':'در انتظار داده زنده');
+ });
  quoteBox.innerHTML=items.map(item=>{
-  const available=item.status==='live' && Number.isFinite(Number(item.price));
+  const available=live(item);
   return '<div class="status"><span><b>'+esc(item.symbol)+'</b><br><small class="muted">'+esc(item.market)+' · '+esc(item.source||'منبع نامشخص')+'</small></span><span style="text-align:left"><b class="'+(available?'green':'gold')+'">'+(available?fmtPrice(item.price)+' '+esc(item.quote||''):'ناموجود')+'</b><br><small class="muted">'+esc(item.updated_at||'')+'</small></span></div>';
  }).join('');
 }
@@ -255,6 +273,7 @@ $('saveApi').addEventListener('click',()=>{
 $('refreshMarkets').addEventListener('click',refreshMarkets);
 apiInput.value=localStorage.getItem(API_KEY)||'https://hamrah-ai-trader-api.onrender.com';
 if(apiInput.value){refreshMarkets();loadPaperTrades();}
+setInterval(refreshMarkets,30000);
 const PHONE_AI_KEY='hamrah_phone_ai_url_v1';
 const phoneAIUrl=$('phoneAIUrl');
 phoneAIUrl.value=localStorage.getItem(PHONE_AI_KEY)||'http://127.0.0.1:8080';
