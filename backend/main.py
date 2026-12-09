@@ -8,18 +8,23 @@ import json
 import math
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
 import httpx
+import psycopg
+from psycopg.rows import dict_row
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 
 APP_VERSION = "0.2.0"
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("hamrah.db")))
+USE_POSTGRES = bool(DATABASE_URL)
 MAX_RISK_PCT = float(os.getenv("MAX_RISK_PCT", "1.0"))
 CORS_ORIGINS = [x.strip() for x in os.getenv(
     "CORS_ORIGINS",
@@ -38,37 +43,64 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def db() -> sqlite3.Connection:
-    con = sqlite3.connect(DB_PATH)
-    con.row_factory = sqlite3.Row
-    return con
+@contextmanager
+def db():
+    """Use Neon PostgreSQL when DATABASE_URL is configured; retain SQLite fallback."""
+    if USE_POSTGRES:
+        url = DATABASE_URL
+        if url.startswith("postgres://"):
+            url = "postgresql://" + url[len("postgres://"): ]
+        if "sslmode=" not in url:
+            url += ("&" if "?" in url else "?") + "sslmode=require"
+        con = psycopg.connect(url, row_factory=dict_row, connect_timeout=10)
+        try:
+            yield con
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
+    else:
+        con = sqlite3.connect(DB_PATH)
+        con.row_factory = sqlite3.Row
+        try:
+            yield con
+            con.commit()
+        except Exception:
+            con.rollback()
+            raise
+        finally:
+            con.close()
 
 
 def init_db() -> None:
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     with db() as con:
-        con.execute("""
-            CREATE TABLE IF NOT EXISTS paper_trades (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
-                entry REAL NOT NULL, stop_loss REAL NOT NULL, size REAL NOT NULL,
-                risk_amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
-                exit_price REAL, pnl REAL, created_at TEXT NOT NULL, closed_at TEXT,
-                take_profit REAL, auto_manage INTEGER NOT NULL DEFAULT 1,
+        if USE_POSTGRES:
+            con.execute("""CREATE TABLE IF NOT EXISTS paper_trades (
+                id BIGSERIAL PRIMARY KEY, market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
+                entry DOUBLE PRECISION NOT NULL, stop_loss DOUBLE PRECISION NOT NULL, size DOUBLE PRECISION NOT NULL,
+                risk_amount DOUBLE PRECISION NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
+                exit_price DOUBLE PRECISION, pnl DOUBLE PRECISION, created_at TEXT NOT NULL, closed_at TEXT,
+                take_profit DOUBLE PRECISION, auto_manage INTEGER NOT NULL DEFAULT 1,
                 exit_reason TEXT, strategy TEXT, max_hold_minutes INTEGER NOT NULL DEFAULT 1440
-            )
-        """)
-        columns = {row["name"] for row in con.execute("PRAGMA table_info(paper_trades)")}
-        for name, definition in (
-            ("take_profit", "REAL"),
-            ("auto_manage", "INTEGER NOT NULL DEFAULT 1"),
-            ("exit_reason", "TEXT"),
-            ("strategy", "TEXT"),
-            ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"),
-        ):
+            )""")
+            columns = {row["column_name"] for row in con.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='paper_trades'").fetchall()}
+        else:
+            con.execute("""CREATE TABLE IF NOT EXISTS paper_trades (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
+                entry REAL NOT NULL, stop_loss REAL NOT NULL, size REAL NOT NULL, risk_amount REAL NOT NULL,
+                status TEXT NOT NULL DEFAULT 'OPEN', exit_price REAL, pnl REAL, created_at TEXT NOT NULL, closed_at TEXT,
+                take_profit REAL, auto_manage INTEGER NOT NULL DEFAULT 1, exit_reason TEXT, strategy TEXT,
+                max_hold_minutes INTEGER NOT NULL DEFAULT 1440
+            )""")
+            columns = {row["name"] for row in con.execute("PRAGMA table_info(paper_trades)")}
+        additions = (("take_profit", "DOUBLE PRECISION" if USE_POSTGRES else "REAL"),
+                     ("auto_manage", "INTEGER NOT NULL DEFAULT 1"), ("exit_reason", "TEXT"),
+                     ("strategy", "TEXT"), ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"))
+        for name, definition in additions:
             if name not in columns:
-                con.execute(f"ALTER TABLE paper_trades ADD COLUMN {name} {definition}")
-
+                con.execute("ALTER TABLE paper_trades ADD COLUMN " + name + " " + definition)
 
 @app.on_event("startup")
 def startup() -> None:
@@ -180,7 +212,7 @@ def root():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "version": APP_VERSION, "timestamp": now_iso(),
-            "live_trading": False, "database": "sqlite"}
+            "live_trading": False, "database": "postgresql" if USE_POSTGRES else "sqlite"}
 
 
 @app.get("/api/markets")
@@ -289,16 +321,25 @@ def create_paper_trade(payload: PaperTradeRequest):
         if payload.side == "short" and payload.take_profit >= payload.entry:
             raise HTTPException(422, "هدف سود برای Short باید پایین‌تر از ورود باشد.")
     with db() as con:
-        cur = con.execute(
-            """INSERT INTO paper_trades
-            (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
-             take_profit,auto_manage,strategy,max_hold_minutes)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (payload.market, payload.symbol.upper(), payload.side, payload.entry,
-             payload.stop_loss, payload.size, risk["risk_amount"], now_iso(),
-             payload.take_profit, int(payload.auto_manage), payload.strategy, payload.max_hold_minutes)
-        )
-        trade_id = cur.lastrowid
+        values = (payload.market, payload.symbol.upper(), payload.side, payload.entry,
+                  payload.stop_loss, payload.size, risk["risk_amount"], now_iso(),
+                  payload.take_profit, int(payload.auto_manage), payload.strategy, payload.max_hold_minutes)
+        if USE_POSTGRES:
+            row = con.execute(
+                """INSERT INTO paper_trades
+                (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
+                 take_profit,auto_manage,strategy,max_hold_minutes)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""", values
+            ).fetchone()
+            trade_id = row["id"]
+        else:
+            cur = con.execute(
+                """INSERT INTO paper_trades
+                (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
+                 take_profit,auto_manage,strategy,max_hold_minutes)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", values
+            )
+            trade_id = cur.lastrowid
     return {"id": trade_id, "status": "OPEN", "risk": risk,
             "message": "معامله آزمایشی ثبت شد؛ هیچ سفارشی به صرافی یا بروکر ارسال نشد."}
 
