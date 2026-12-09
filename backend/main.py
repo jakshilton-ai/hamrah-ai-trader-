@@ -333,7 +333,7 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     last = closes[-1]
     long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio >= 0.8])
     short_points = sum([ema20 < ema50, last < ema20, macd_hist < 0, 32 <= rsi <= 50, volume_ratio >= 0.8])
-    side = "long" if long_points >= 4 and long_points > short_points else "short" if short_points >= 4 and short_points > long_points else None
+    side = "long" if long_points >= 4 and 50 <= rsi <= 68 and long_points > short_points else "short" if short_points >= 4 and 32 <= rsi <= 50 and short_points > long_points else None
     points = long_points if side == "long" else short_points if side == "short" else max(long_points, short_points)
     common = {
         "signal": side or "wait", "confidence": round(points * 20, 1),
