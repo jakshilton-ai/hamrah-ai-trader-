@@ -52,9 +52,20 @@ def init_db() -> None:
                 market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
                 entry REAL NOT NULL, stop_loss REAL NOT NULL, size REAL NOT NULL,
                 risk_amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'OPEN',
-                exit_price REAL, pnl REAL, created_at TEXT NOT NULL, closed_at TEXT
+                exit_price REAL, pnl REAL, created_at TEXT NOT NULL, closed_at TEXT,
+                take_profit REAL, auto_manage INTEGER NOT NULL DEFAULT 1,
+                exit_reason TEXT, strategy TEXT
             )
         """)
+        columns = {row["name"] for row in con.execute("PRAGMA table_info(paper_trades)")}
+        for name, definition in (
+            ("take_profit", "REAL"),
+            ("auto_manage", "INTEGER NOT NULL DEFAULT 1"),
+            ("exit_reason", "TEXT"),
+            ("strategy", "TEXT"),
+        ):
+            if name not in columns:
+                con.execute(f"ALTER TABLE paper_trades ADD COLUMN {name} {definition}")
 
 
 @app.on_event("startup")
@@ -120,10 +131,21 @@ class PaperTradeRequest(RiskRequest):
     market: Literal["Crypto", "Gold", "Forex"]
     symbol: str = Field(min_length=2, max_length=20)
     side: Literal["long", "short"]
+    take_profit: float | None = Field(default=None, gt=0)
+    auto_manage: bool = True
+    strategy: str | None = Field(default=None, max_length=80)
 
 
 class CloseTradeRequest(BaseModel):
     exit_price: float = Field(gt=0)
+    reason: str = Field(default="manual", max_length=80)
+
+
+class StrategyRequest(BaseModel):
+    symbol: Literal["BTCUSD", "ETHUSD"] = "BTCUSD"
+    interval: Literal["15m", "1h", "4h", "1d"] = "1h"
+    balance: float = Field(default=10000, gt=0)
+    max_risk_pct: float = Field(default=1.0, gt=0, le=1)
 
 
 def assess_risk(data: RiskRequest) -> dict:
@@ -230,13 +252,20 @@ def create_paper_trade(payload: PaperTradeRequest):
         raise HTTPException(422, "برای Long، حد ضرر باید پایین‌تر از ورود باشد.")
     if payload.side == "short" and payload.stop_loss <= payload.entry:
         raise HTTPException(422, "برای Short، حد ضرر باید بالاتر از ورود باشد.")
+    if payload.take_profit is not None:
+        if payload.side == "long" and payload.take_profit <= payload.entry:
+            raise HTTPException(422, "هدف سود برای Long باید بالاتر از ورود باشد.")
+        if payload.side == "short" and payload.take_profit >= payload.entry:
+            raise HTTPException(422, "هدف سود برای Short باید پایین‌تر از ورود باشد.")
     with db() as con:
         cur = con.execute(
             """INSERT INTO paper_trades
-            (market,symbol,side,entry,stop_loss,size,risk_amount,created_at)
-            VALUES (?,?,?,?,?,?,?,?)""",
+            (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
+             take_profit,auto_manage,strategy)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (payload.market, payload.symbol.upper(), payload.side, payload.entry,
-             payload.stop_loss, payload.size, risk["risk_amount"], now_iso())
+             payload.stop_loss, payload.size, risk["risk_amount"], now_iso(),
+             payload.take_profit, int(payload.auto_manage), payload.strategy)
         )
         trade_id = cur.lastrowid
     return {"id": trade_id, "status": "OPEN", "risk": risk,
@@ -254,8 +283,8 @@ def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
         direction = 1 if row["side"] == "long" else -1
         pnl = (payload.exit_price - row["entry"]) * row["size"] * direction
         con.execute(
-            "UPDATE paper_trades SET status='CLOSED', exit_price=?, pnl=?, closed_at=? WHERE id=?",
-            (payload.exit_price, pnl, now_iso(), trade_id)
+            "UPDATE paper_trades SET status='CLOSED', exit_price=?, pnl=?, closed_at=?, exit_reason=? WHERE id=?",
+            (payload.exit_price, pnl, now_iso(), payload.reason, trade_id)
         )
     return {"id": trade_id, "status": "CLOSED", "pnl": round(pnl, 8),
             "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
