@@ -398,7 +398,7 @@ render();
   if(!proposal||!proposal.tradable)return;
   approve.disabled=true;result.textContent='در حال ثبت معامله مجازی…';
   try{
-   const d=proposal,body={market:'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
+   const d=proposal,body={market:d.symbol==='XAU/USD'?'Gold':d.symbol==='EUR/USD'?'Forex':'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
    const r=await fetch(api()+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
    const out=await r.json();if(!r.ok)throw new Error(errText(out.detail||out));
    result.textContent='معامله آزمایشی با موفقیت ثبت شد. شناسه: '+out.id+' · وضعیت: باز · سفارش واقعی ارسال نشده است.';
