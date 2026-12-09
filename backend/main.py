@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import sqlite3
 from datetime import datetime, timezone
@@ -369,8 +370,10 @@ async def analyze_strategy(payload: StrategyRequest):
         side = result["side"]
         result["stop_loss"] = round(entry-distance if side == "long" else entry+distance, 8)
         result["take_profit"] = round(entry+2*distance if side == "long" else entry-2*distance, 8)
-        result["size"] = round((payload.balance*payload.max_risk_pct/100)/distance, 8)
-        result["risk_amount"] = round(payload.balance*payload.max_risk_pct/100, 8)
+        actual_risk_per_unit = abs(entry - result["stop_loss"])
+        raw_size = (payload.balance*payload.max_risk_pct/100) / actual_risk_per_unit
+        result["size"] = math.floor(raw_size * 100000000) / 100000000
+        result["risk_amount"] = round(actual_risk_per_unit * result["size"], 8)
     return result
 
 
