@@ -23,7 +23,7 @@
 <section class="hero">
  <h2>مرکز فرماندهی هوشمند</h2>
  <p>پایش سه بازار، ثبت معاملات مجازی و ارزیابی استراتژی‌ها؛ بدون نیاز به سرمایه واقعی.</p>
- <div class="notice">این نسخه هنوز به قیمت زنده بازار یا صرافی متصل نیست. اعداد و معاملات آزمایشی، داده واقعی بازار محسوب نمی‌شوند.</div>
+ <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
 <div class="stats">
  <div class="card"><div class="stat-label">سرمایه مجازی</div><div class="stat-value" id="balance">10,000</div><small class="muted">واحد آزمایشی</small></div>
@@ -43,6 +43,18 @@
  <div class="row"><button id="saveApi" class="secondary">ذخیره نشانی</button><button id="refreshMarkets">دریافت قیمت‌ها</button></div>
  <div id="marketQuotes" class="empty">برای دریافت قیمت واقعی، ابتدا سرور API باید منتشر و نشانی آن اینجا ذخیره شود.</div>
  <small class="muted">قیمت‌ها فقط جهت پایش هستند؛ منبع و زمان دریافت نمایش داده می‌شود. در صورت قطع سرویس، قیمت ساختگی نمایش داده نخواهد شد.</small>
+</section>
+<section class="card" id="chartPanel" style="margin-top:12px">
+ <div class="row"><strong>نمودار کندل زنده</strong><span id="chartState" class="gold">آماده دریافت داده</span></div>
+ <div class="row">
+  <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
+  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="15m">۱۵ دقیقه</option><option value="1h" selected>۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
+ </div>
+ <button id="loadChart" class="secondary">دریافت / به‌روزرسانی نمودار</button>
+ <div style="margin-top:12px;background:#091625;border:1px solid var(--line);border-radius:12px;padding:8px">
+  <canvas id="candleChart" height="260" style="display:block;width:100%;height:260px"></canvas>
+ </div>
+ <div id="chartMeta" class="empty">نمودار با کندل‌های واقعی Kraken رسم می‌شود؛ خط میانگین متحرک ۲۰ کندلی نیز نمایش داده خواهد شد.</div>
 </section>
 <section class="card" id="aiPanel" style="margin-top:12px">
  <div class="card" style="margin-bottom:12px;border-color:#32d49a">
@@ -183,7 +195,7 @@ $('saveApi').addEventListener('click',()=>{
  localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();
 });
 $('refreshMarkets').addEventListener('click',refreshMarkets);
-apiInput.value=localStorage.getItem(API_KEY)||'';
+apiInput.value=localStorage.getItem(API_KEY)||'https://hamrah-ai-trader-api.onrender.com';
 if(apiInput.value)refreshMarkets();
 const PHONE_AI_KEY='hamrah_phone_ai_url_v1';
 const phoneAIUrl=$('phoneAIUrl');
@@ -242,6 +254,46 @@ $('runKronos').addEventListener('click',async()=>{
   $('kronosReply').textContent='مدل: '+d.model+' | دستگاه: '+d.device+'\n'+(d.forecast||[]).map(x=>x.timestamp+' | Close: '+Number(x.close).toPrecision(8)).join('\n')+'\n'+(d.notice||'');
  }catch(e){$('kronosReply').textContent='خطا: '+String(e.message||e)}
 });
+async function loadChart(){
+ const base=apiBase(),symbol=$('chartSymbol').value,interval=$('chartInterval').value;
+ if(!base){$('chartState').textContent='ابتدا نشانی API را تنظیم کن';return}
+ $('chartState').textContent='در حال دریافت کندل‌ها…';
+ try{
+  const r=await fetch(base+'/api/markets/klines?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval)+'&limit=128',{cache:'no-store'});
+  const d=await r.json();if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);
+  if(!Array.isArray(d.candles)||d.candles.length<2)throw new Error('داده کندل کافی نیست');
+  drawCandles(d.candles);
+  $('chartState').textContent='داده دریافت شد · '+d.count+' کندل';
+  $('chartState').className='green';
+  $('chartMeta').textContent='منبع: '+(d.source||'نامشخص')+' · آخرین کندل: '+new Date(d.candles[d.candles.length-1].timestamp).toLocaleString('fa-IR')+' · خط آبی: میانگین متحرک ۲۰ کندلی';
+ }catch(e){$('chartState').textContent='دریافت ناموفق';$('chartState').className='gold';$('chartMeta').textContent='خطا در دریافت نمودار: '+String(e.message||e)}
+}
+function drawCandles(candles){
+ const canvas=$('candleChart'),ctx=canvas.getContext('2d');
+ const ratio=Math.max(1,window.devicePixelRatio||1),w=Math.max(300,canvas.clientWidth),h=260;
+ canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);ctx.setTransform(ratio,0,0,ratio,0,0);
+ ctx.clearRect(0,0,w,h);
+ const pad={l:8,r:58,t:12,b:24},pw=w-pad.l-pad.r,ph=h-pad.t-pad.b;
+ const vals=candles.flatMap(c=>[c.high,c.low]),min=Math.min(...vals),max=Math.max(...vals),span=max-min||1;
+ const y=v=>pad.t+(max-v)/span*ph,step=pw/candles.length,cw=Math.max(2,step*.58);
+ ctx.font='10px Tahoma';ctx.textAlign='left';ctx.fillStyle='#91a4bd';ctx.strokeStyle='#24364e';ctx.lineWidth=1;
+ for(let i=0;i<=4;i++){const yy=pad.t+i*ph/4;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();const price=max-i*span/4;ctx.fillText(price.toLocaleString('en-US',{maximumFractionDigits:2}),w-pad.r+5,yy+3)}
+ candles.forEach((c,i)=>{
+  const x=pad.l+(i+.5)*step,up=c.close>=c.open,col=up?'#32d49a':'#ff6b78';
+  ctx.strokeStyle=col;ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x,y(c.high));ctx.lineTo(x,y(c.low));ctx.stroke();
+  const top=Math.min(y(c.open),y(c.close)),bh=Math.max(1,Math.abs(y(c.open)-y(c.close)));
+  ctx.fillRect(x-cw/2,top,cw,bh);
+ });
+ const period=20;ctx.strokeStyle='#69a9ff';ctx.lineWidth=1.6;ctx.beginPath();
+ let started=false;
+ for(let i=period-1;i<candles.length;i++){const avg=candles.slice(i-period+1,i+1).reduce((a,c)=>a+c.close,0)/period;const x=pad.l+(i+.5)*step,yy=y(avg);if(!started){ctx.moveTo(x,yy);started=true}else ctx.lineTo(x,yy)}
+ ctx.stroke();
+ ctx.fillStyle='#91a4bd';ctx.textAlign='center';ctx.fillText('قدیمی‌تر',pad.l+25,h-5);ctx.fillText('جدیدتر',w-pad.r-25,h-5);
+}
+$('loadChart').addEventListener('click',loadChart);
+window.addEventListener('resize',()=>{if(window.__hamrahCandles)drawCandles(window.__hamrahCandles)});
+const originalDrawCandles=drawCandles;
+drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
 </script>
