@@ -132,9 +132,10 @@
    <button id="startAutoPaper">شروع انتخاب و معامله خودکار</button>
    <button id="stopAutoPaper" class="secondary" disabled>توقف خودکار</button>
   </div>
-  <div id="autoPaperStatus" class="empty">حالت خودکار خاموش است. برای شروع، دکمه بالا را بزن.</div>
+  <div id="autoPaperStatus" class="empty">اسکن خودکار خاموش است. برای شروع اسکن بازارها، دکمه بالا را بزن.</div>
+  <div id="paperMonitorStatus" class="status"><span>مدیریت معامله باز</span><b class="gold">در انتظار بررسی سرور…</b></div>
   <div id="autoPaperRanking" class="muted" style="font-size:11px"></div>
-  <small class="muted">چرخه هر ۶۰ ثانیه هنگام باز بودن این صفحه اجرا می‌شود. با بستن صفحه، پایش مرورگری متوقف می‌شود. سود تضمین‌شده نیست؛ احتمال زیان و بسته‌شدن با حد ضرر وجود دارد.</small>
+  <small class="muted">اسکن و ورود خودکار هر ۶۰ ثانیه فقط هنگام فعال‌بودن حالت خودکار انجام می‌شود. مدیریت معاملات مجازی باز، مستقل از دکمه شروع/توقف، هر ۳۰ ثانیه تا وقتی این صفحه باز و قابل‌اجراست ادامه دارد. با بستن صفحه یا تعلیق مرورگر، پایش مرورگری متوقف می‌شود. سود تضمین‌شده نیست.</small>
  </div>
  <strong>ثبت معامله آزمایشی</strong>
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
@@ -183,14 +184,24 @@ async function loadPaperTrades(){
 }
 let strategyProposal=null;
 async function monitorPaperTrades(){
- const base=apiBase();if(!base||document.hidden)return;
+ const base=apiBase(),panel=$('paperMonitorStatus');
+ if(!base||document.hidden)return;
  try{
   const r=await fetch(base+'/api/paper/monitor',{method:'POST',cache:'no-store'});
-  if(!r.ok)return;const d=await r.json();
-  if((d.closed||[]).length){$('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+d.closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':x.reason==='take_profit'?'هدف سود':'پایان زمان نگهداری')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');await loadPaperTrades()}
- }catch(e){}
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
+  const closed=Array.isArray(d.closed)?d.closed:[];
+  if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="green">'+(d.checked>0?'فعال · '+d.checked+' معامله در حال پایش':'فعال · معامله بازی برای پایش نیست')+'</b>';
+  if(closed.length){
+   $('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':x.reason==='take_profit'?'هدف سود':'پایان زمان نگهداری')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');
+   await loadPaperTrades();
+  }
+ }catch(e){
+  if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="gold">خطا در پایش: '+String(e.message||e).slice(0,100)+'</b>';
+ }
 }
 setInterval(monitorPaperTrades,30000);
+monitorPaperTrades();
 async function closePaperTrade(id,exitPrice){
  const base=apiBase();const r=await fetch(base+'/api/paper/trades/'+encodeURIComponent(id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({exit_price:exitPrice})});
  const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));await loadPaperTrades();return d;
@@ -444,7 +455,8 @@ render();
  stop.addEventListener('click',()=>{
   if(timer)clearInterval(timer);
   timer=null;stop.disabled=true;start.disabled=false;
-  status.textContent='حالت خودکار متوقف شد. معامله مجازی باز احتمالی در چرخه‌های بعدی مدیریت نمی‌شود تا دوباره شروع کنی.';
+  status.textContent='اسکن بازار و بازکردن معاملات جدید متوقف شد. مدیریت معامله مجازی باز مستقل ادامه دارد.';
+  monitorPaperTrades();
  });
 })();
 </script>
