@@ -114,6 +114,18 @@
  </div>
 </section>
 <section id="newtrade" class="tab card hidden" style="margin-top:10px">
+ <div class="card" style="margin-bottom:14px;border-color:#32d49a">
+  <strong>تحلیل هوشمند و پیشنهاد ورود</strong>
+  <p class="muted" style="font-size:11px">موتور پژوهشی HAMRAH با EMA، RSI، MACD، ATR و حجم، شرایط بازار را بررسی می‌کند. هیچ معامله‌ای بدون تأیید تو باز نمی‌شود.</p>
+  <div class="row">
+   <div><label for="strategySymbol">نماد تحلیل</label><select id="strategySymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
+   <div><label for="strategyInterval">بازه تحلیل</label><select id="strategyInterval"><option value="15m">۱۵ دقیقه</option><option value="1h" selected>۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
+  </div>
+  <button id="analyzeStrategy">تحلیل بازار و ساخت پیشنهاد</button>
+  <div id="strategyResult" class="empty">هنوز تحلیلی اجرا نشده است.</div>
+  <button id="approveStrategy" class="hidden">تأیید پیشنهاد و ثبت معامله مجازی</button>
+  <small class="muted">نسخه فعلی تحلیل تکنیکال قاعده‌محور است؛ اتصال Ollama و Kronos هنوز جداگانه باید پیکربندی و آزمایش شود.</small>
+ </div>
  <strong>ثبت معامله آزمایشی</strong>
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
  <label>بازار</label><select id="tradeMarket"><option>Crypto</option><option>Gold</option><option>Forex</option></select>
@@ -157,6 +169,47 @@ async function loadPaperTrades(){
  try{const r=await fetch(base+'/api/paper/trades',{cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);trades=Array.isArray(d.items)?d.items:[];render();}
  catch(e){$('tradeMessage').textContent='خواندن معاملات از سرور ناموفق بود: '+String(e.message||e);}
 }
+let strategyProposal=null;
+$('analyzeStrategy').addEventListener('click',async()=>{
+ const base=apiBase();
+ if(!base){$('strategyResult').textContent='ابتدا اتصال سرور را برقرار کن.';return}
+ const symbol=$('strategySymbol').value,interval=$('strategyInterval').value;
+ $('analyzeStrategy').disabled=true;$('approveStrategy').classList.add('hidden');
+ $('strategyResult').textContent='در حال دریافت داده و محاسبه شاخص‌ها…';
+ try{
+  const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol,interval,balance:10000,max_risk_pct:1})});
+  const d=await r.json();if(!r.ok)throw new Error(d.detail||'تحلیل ناموفق بود');
+  strategyProposal=d;
+  const ind=d.indicators||{};
+  const details='نماد: '+d.symbol+' · بازه: '+d.interval+'\nسیگنال: '+(d.signal==='long'?'خرید (Long)':d.signal==='short'?'فروش (Short)':'عدم ورود')+' · امتیاز هم‌جهتی: '+d.confidence+'٪\nقیمت مرجع: '+fmtPrice(d.entry_reference)+'\nEMA20: '+fmtPrice(ind.ema20)+' · EMA50: '+fmtPrice(ind.ema50)+' · RSI: '+ind.rsi14+' · ATR: '+fmtPrice(ind.atr14)+'\n';
+  if(d.tradable){
+   $('strategyResult').textContent=details+'حد ضرر: '+fmtPrice(d.stop_loss)+'\nهدف سود: '+fmtPrice(d.take_profit)+'\nحجم مجازی: '+d.size+' · ریسک تقریبی: '+d.risk_amount+' · نسبت سود به ریسک: 1:2\n'+d.notice;
+   $('approveStrategy').classList.remove('hidden');
+  }else $('strategyResult').textContent=details+(d.reason||'شرایط ورود مهیا نیست.')+'\n'+d.notice;
+ }catch(e){strategyProposal=null;$('strategyResult').textContent='خطا در تحلیل: '+String(e.message||e)}
+ finally{$('analyzeStrategy').disabled=false}
+});
+$('approveStrategy').addEventListener('click',async()=>{
+ const d=strategyProposal,base=apiBase();if(!d||!d.tradable||!base)return;
+ $('approveStrategy').disabled=true;
+ try{
+  const body={market:'Crypto',symbol:d.symbol,side:d.side,balance:10000,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1'};
+  const r=await fetch(base+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const out=await r.json();if(!r.ok)throw new Error(typeof out.detail==='string'?out.detail:(out.detail?.message||JSON.stringify(out.detail||out)));
+  $('strategyResult').textContent='پیشنهاد با تأیید تو به‌صورت معامله مجازی ثبت شد. شناسه: '+out.id+' · پایش حد ضرر و هدف سود هنگام فعال‌بودن داشبورد انجام می‌شود.';
+  $('approveStrategy').classList.add('hidden');strategyProposal=null;await loadPaperTrades();
+ }catch(e){$('strategyResult').textContent='ثبت ناموفق بود: '+String(e.message||e)}
+ finally{$('approveStrategy').disabled=false}
+});
+async function monitorPaperTrades(){
+ const base=apiBase();if(!base||document.hidden)return;
+ try{
+  const r=await fetch(base+'/api/paper/monitor',{method:'POST',cache:'no-store'});
+  if(!r.ok)return;const d=await r.json();
+  if((d.closed||[]).length){$('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+d.closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':'هدف سود')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');await loadPaperTrades()}
+ }catch(e){}
+}
+setInterval(monitorPaperTrades,30000);
 async function closePaperTrade(id,exitPrice){
  const base=apiBase();const r=await fetch(base+'/api/paper/trades/'+encodeURIComponent(id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({exit_price:exitPrice})});
  const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));await loadPaperTrades();return d;
