@@ -31,3 +31,10 @@ Open `/docs` for the API schema and `/api/health` for the health check.
 - This is not a 24/7 guarantee. Hosting, persistent storage, network access and uptime monitoring must be configured separately. On hosts without a persistent disk, SQLite data may be lost on redeploy/restart.
 - Fees, spread, slippage, funding, taxes and exchange-specific contract rules are not yet modeled.
 - Live trading remains disabled.
+
+
+## Multi-agent research layer
+- `POST /api/strategy/analyze` includes an eight-agent deterministic consensus report.
+- Agents are rule-based specialist evaluators, not separate LLMs.
+- A failed consensus or risk gate changes the signal to `wait` and disables tradability.
+- Run tests with `python -m unittest discover -s tests -v` from this directory.

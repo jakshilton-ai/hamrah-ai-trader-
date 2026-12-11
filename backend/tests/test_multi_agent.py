@@ -1,0 +1,40 @@
+import unittest
+from multi_agent import evaluate_agents
+
+class MultiAgentTests(unittest.TestCase):
+    def sample(self):
+        return {"signal":"long","tradable":True,"side":"long","entry_reference":101.0,
+                "stop_loss":99.0,"take_profit":105.0,"size":0.004,"risk_amount":0.008,
+                "score":{"long":5,"short":0},
+                "indicators":{"ema20":100.5,"ema50":99.5,"rsi14":58.0,
+                              "atr14":1.3,"macd_histogram":0.4,"volume_ratio":1.2}}
+    def test_approved_consensus_has_eight_votes(self):
+        result=evaluate_agents(self.sample(),1.0,1.0)
+        self.assertEqual(result["agent_count"],8)
+        self.assertEqual(len(result["votes"]),8)
+        self.assertTrue(result["approved"])
+        self.assertEqual(result["decision"],"long")
+    def test_risk_gate_vetoes_oversized_trade(self):
+        data=self.sample(); data["risk_amount"]=0.02
+        result=evaluate_agents(data,1.0,1.0)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["decision"],"wait")
+        self.assertFalse(result["risk_gate"]["passed"])
+    def test_incomplete_data_abstains(self):
+        result=evaluate_agents({"indicators":{}},1.0,1.0)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["decision"],"wait")
+        self.assertEqual(len(result["votes"]),8)
+    def test_short_consensus_is_supported(self):
+        data=self.sample()
+        data.update({"signal":"short","side":"short","entry_reference":99.0,
+                     "stop_loss":101.0,"take_profit":95.0,
+                     "score":{"long":0,"short":5},
+                     "indicators":{"ema20":99.5,"ema50":100.5,"rsi14":42.0,
+                                   "atr14":1.3,"macd_histogram":-0.4,"volume_ratio":1.2}})
+        result=evaluate_agents(data,1.0,1.0)
+        self.assertTrue(result["approved"])
+        self.assertEqual(result["decision"],"short")
+
+if __name__ == "__main__":
+    unittest.main()

@@ -64,3 +64,8 @@
 - نصب و راه‌اندازی از `mobile/README.fa.md`
 
 این مسیر Ollama رسمی روی اندروید نیست؛ جایگزین سبک مبتنی بر llama.cpp است. Kronos هنوز نسخه اندرویدی تبدیل‌شده و آزموده‌شده ندارد و در داشبورد به‌عنوان آماده‌نشده اعلام می‌شود. هیچ معامله واقعی فعال نیست.
+
+
+## Multi-agent research layer (v1)
+
+The `backend/` strategy analysis now includes eight deterministic specialist reviewers (trend, momentum, MACD, volume, structure, volatility, risk and reviewer). They are transparent rule-based agents, not eight independent LLM instances. Consensus can veto a candidate; it cannot bypass the deterministic risk engine. The mobile dashboard displays the individual votes. This remains research and paper-trading only. See `docs/MULTI_AGENT_RESEARCH.md` and run backend unit tests before deployment.
