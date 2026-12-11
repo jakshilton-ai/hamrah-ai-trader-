@@ -58,7 +58,7 @@
 </section>
 <section class="card" id="multiMarketPanel" style="margin-top:12px">
  <div class="row"><strong>مرکز چندنموداری بازارها</strong><span id="multiMarketState" class="green">آماده پایش</span></div>
- <div class="muted" style="font-size:11px;margin:5px 0 12px">قیمت‌ها هر ۵ ثانیه و نمودارها هر ۱۵ ثانیه برای کریپتو و هر ۶۰ ثانیه برای فلزات و فارکس تازه‌سازی می‌شوند؛ محدودیت منبع داده رعایت می‌شود.</div>
+ <div class="muted" style="font-size:11px;margin:5px 0 12px">قیمت‌ها هر ۱۵ ثانیه و نمودارهای کریپتو هر ۳۰ ثانیه و فلزات/فارکس هر ۶۰ ثانیه تازه‌سازی می‌شوند؛ محدودیت منبع داده رعایت می‌شود.</div>
  <div id="multiMarketQuotes" class="markets"></div>
  <h4 class="section-title">ارزهای دیجیتال</h4><div id="cryptoCharts" class="multi-chart-grid"></div>
  <h4 class="section-title">فلزات گران‌بها</h4><div id="metalCharts" class="multi-chart-grid"></div>
@@ -454,7 +454,7 @@ drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
  }
  all.forEach(item=>$(safeId(item.symbol)+'_card').querySelector('select').addEventListener('change',()=>loadOne(item)));
  async function loadCharts(){for(const item of all){await loadOne(item);if(item.group==='crypto')await new Promise(resolve=>setTimeout(resolve,350));}}
- loadQuotes();loadCharts();setInterval(loadQuotes,5000);setInterval(loadCharts,15000);
+ loadQuotes();loadCharts();setInterval(loadQuotes,15000);setInterval(loadCharts,30000);
 })();
 
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
