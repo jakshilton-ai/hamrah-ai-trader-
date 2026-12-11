@@ -32,9 +32,6 @@ class ResearchMemoryTests(unittest.TestCase):
             data={"atr_14_pct": 1.25, "trend_20": "up"},
         )
 
-    def setUp(self):
-        main.save_research_observation(self.payload(), "worker-test-secret")
-
     def test_worker_can_store_deduplicated_observation(self):
         first = main.save_research_observation(self.payload(), "worker-test-secret")
         second = main.save_research_observation(self.payload(), "worker-test-secret")
@@ -42,6 +39,7 @@ class ResearchMemoryTests(unittest.TestCase):
         self.assertFalse(second["stored"])
 
     def test_dashboard_can_read_persisted_memory(self):
+        main.save_research_observation(self.payload(), "worker-test-secret")
         result = main.research_memory(limit=10, x_hamrah_token="dashboard-test-secret")
         self.assertIn("market_intelligence", result["counts"])
         self.assertGreaterEqual(result["counts"]["market_intelligence"], 1)
