@@ -1,0 +1,66 @@
+"""HAMRAH's first multi-agent research layer.
+Eight deterministic specialist agents; not eight separate LLMs.
+"""
+from __future__ import annotations
+import math
+from typing import Any
+
+AGENT_NAMES = ("trend", "momentum", "macd", "volume", "structure", "volatility", "risk", "reviewer")
+
+def _vote(name: str, decision: str, reason: str, weight: float = 1.0) -> dict[str, Any]:
+    return {"agent": name, "decision": decision, "reason": reason, "weight": weight}
+
+def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float) -> dict[str, Any]:
+    indicators = result.get("indicators") or {}
+    required = ("ema20", "ema50", "rsi14", "atr14", "macd_histogram", "volume_ratio")
+    valid = all(key in indicators and isinstance(indicators[key], (int, float))
+                and math.isfinite(float(indicators[key])) for key in required)
+    if not valid:
+        votes = [_vote(n, "wait", "داده شاخص‌ها ناقص یا نامعتبر است.") for n in AGENT_NAMES]
+        return {"version":"HAMRAH-MULTI-AGENT-v1","agent_count":8,
+                "mode":"deterministic_specialists","decision":"wait","approved":False,
+                "votes":votes,"reason":"Data quality gate rejected the analysis."}
+
+    ema20, ema50 = float(indicators["ema20"]), float(indicators["ema50"])
+    rsi, atr = float(indicators["rsi14"]), float(indicators["atr14"])
+    macd, volume = float(indicators["macd_histogram"]), float(indicators["volume_ratio"])
+    side = result.get("side") if result.get("signal") in ("long","short") else None
+    scores = result.get("score") or {}
+    long_score, short_score = int(scores.get("long",0)), int(scores.get("short",0))
+    entry = float(result.get("entry_reference") or 0)
+
+    trend = "long" if ema20 > ema50 and entry > ema20 else ("short" if ema20 < ema50 and entry < ema20 else "wait")
+    momentum = "long" if 50 <= rsi <= 68 else ("short" if 32 <= rsi <= 50 else "wait")
+    macd_vote = "long" if macd > 0 else ("short" if macd < 0 else "wait")
+    volume_vote = macd_vote if volume >= 0.8 else "wait"
+    structure = "long" if long_score >= 4 and long_score > short_score else ("short" if short_score >= 4 and short_score > long_score else "wait")
+    volatility = side if atr > 0 and side in ("long","short") else "wait"
+    directional = [trend,momentum,macd_vote,volume_vote,structure,volatility]
+    long_votes, short_votes = directional.count("long"), directional.count("short")
+    candidate = "long" if long_votes > short_votes else ("short" if short_votes > long_votes else "wait")
+
+    stop, target = float(result.get("stop_loss") or 0), float(result.get("take_profit") or 0)
+    size, risk_amount = float(result.get("size") or 0), float(result.get("risk_amount") or 0)
+    risk_pct = risk_amount / balance * 100 if balance > 0 else math.inf
+    stop_ok = (candidate == "long" and 0 < stop < entry < target) or (candidate == "short" and 0 < target < entry < stop)
+    risk_ok = candidate in ("long","short") and side == candidate and entry > 0 and size > 0 and risk_amount > 0 and risk_pct <= max_risk_pct + 1e-8 and stop_ok
+    review_ok = candidate in ("long","short") and directional.count(candidate) >= 4 and risk_ok
+    reviewer_vote = candidate if review_ok else "wait"
+    votes = [
+        _vote("trend",trend,"جهت EMA20/EMA50 و جایگاه قیمت نسبت به EMA20."),
+        _vote("momentum",momentum,f"RSI14={rsi:.2f}؛ ناحیه مومنتوم باید غیرحدی باشد."),
+        _vote("macd",macd_vote,f"جهت هیستوگرام MACD برابر {macd:.8g} است."),
+        _vote("volume",volume_vote,f"نسبت حجم={volume:.3f}؛ حداقل 0.8 لازم است."),
+        _vote("structure",structure,f"امتیاز ساختار: long={long_score}, short={short_score}."),
+        _vote("volatility",volatility,f"ATR14={atr:.8g}؛ ATR مثبت برای سنجش فاصله لازم است."),
+        _vote("risk",candidate if risk_ok else "wait",f"ریسک {risk_pct:.4f}% در برابر سقف {max_risk_pct:.2f}%.",2.0),
+        _vote("reviewer",reviewer_vote,"بازبین فقط با حداقل ۴ رأی هم‌جهت از ۶ عامل تحلیلی و عبور از دروازه ریسک تأیید می‌کند.",2.0)
+    ]
+    approved = bool(result.get("tradable")) and review_ok and candidate == side
+    return {"version":"HAMRAH-MULTI-AGENT-v1","agent_count":8,
+            "mode":"deterministic_specialists","decision":candidate if approved else "wait",
+            "approved":approved,"votes":votes,
+            "consensus":{"long":long_votes,"short":short_votes,"required":4},
+            "risk_gate":{"passed":risk_ok,"risk_pct":round(risk_pct,6),"max_risk_pct":max_risk_pct},
+            "reason":"اجماع عوامل و دروازه ریسک تأیید کردند." if approved else "اجماع کافی یا تأیید دروازه ریسک وجود ندارد؛ ورود پیشنهاد نمی‌شود.",
+            "notice":"این عوامل متخصص قاعده‌محورند، نه هشت مدل زبانی مستقل؛ خروجی صرفاً پژوهشی است."}
