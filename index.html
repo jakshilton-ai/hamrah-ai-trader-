@@ -116,7 +116,7 @@
 <section id="newtrade" class="tab card hidden" style="margin-top:10px">
  <div class="card" style="margin-bottom:14px;border-color:#32d49a">
   <strong>تحلیل هوشمند و پیشنهاد ورود</strong>
-  <p class="muted" style="font-size:11px">موتور پژوهشی HAMRAH با EMA، RSI، MACD، ATR و حجم، شرایط بازار را بررسی می‌کند. حالت خودکار فقط پس از فشردن دکمه شروع فعال می‌شود و فقط معامله مجازی انجام می‌دهد.</p>
+  <p class="muted" style="font-size:11px">موتور پژوهشی HAMRAH با EMA، RSI، MACD، ATR و حجم تحلیل می‌کند؛ سپس ۸ عامل تخصصی قاعده‌محور رأی می‌دهند و دروازه ریسک می‌تواند سیگنال را رد کند. فقط معامله مجازی انجام می‌شود.</p>
   <div class="row">
    <div><label for="strategySymbol">نماد تحلیل</label><select id="strategySymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
    <div><label for="strategyInterval">بازه تحلیل</label><select id="strategyInterval"><option value="15m">۱۵ دقیقه</option><option value="1h" selected>۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
@@ -403,7 +403,11 @@ render();
    const d=await r.json();if(!r.ok)throw new Error(errText(d.detail||d));
    proposal=d;
    const ind=d.indicators||{};
-   const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—');
+   const ma=d.multi_agent||{}, votes=Array.isArray(ma.votes)?ma.votes:[];
+   const agentLines='\\nاجماع ۸ عامل HAMRAH: '+(ma.decision||'wait')+' · '+(ma.approved?'تأیید':'عدم تأیید')+
+    '\\nآرا: '+votes.map(v=>v.agent+':'+v.decision).join(' | ')+
+    '\\nدروازه ریسک: '+(ma.risk_gate&&ma.risk_gate.passed?'عبور':'عدم عبور');
+   const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+agentLines;
    if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
    $('tradeMarket').value=d.symbol==='XAUUSD'?'Gold':d.symbol==='EURUSD'?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
    result.textContent=lines+'\\nحد ضرر: '+d.stop_loss+' · هدف سود: '+d.take_profit+' · حجم: '+d.size+' · ریسک حداکثر: ۰٫۰۱ دلار\\nاکنون دکمه تأیید و ثبت معامله مجازی را بزن.';
