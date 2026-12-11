@@ -61,7 +61,7 @@ def _fingerprint(*parts: str) -> str:
 
 
 def candle_metrics(candles: list[dict]) -> dict:
-    if len(candles) < 20:
+    if len(candles) < 21:
         raise ValueError("At least 20 candles are required.")
     last = candles[-1]
     previous = candles[-2]
@@ -241,7 +241,7 @@ async def trader_intelligence_cycle() -> dict:
             except Exception as exc:
                 STATUS["last_error"] = f"RSS {urlparse(feed_url).netloc}: {str(exc)[:160]}"
                 continue
-            for entry in entries:
+            for entry in entries[:10]:
                 haystack = (entry["title"] + " " + entry["description"]).lower()
                 matched = [name for name in WATCHED_TRADERS if name.lower() in haystack]
                 if not matched:
