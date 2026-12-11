@@ -1,7 +1,7 @@
 """Two continuous research agents for HAMRAH.
 
-Agent 1 observes public OHLC candles and volatility.
-Agent 2 extracts only publicly reported trader activity from RSS/news feeds.
+Agent 1 monitors multi-timeframe public OHLC candles, volatility, volume and trend.
+Agent 2 monitors publicly reported whale activity and disclosures/statements by known traders via RSS/news feeds.
 Observations are persisted through the authenticated HAMRAH API into PostgreSQL.
 These agents do not place orders or claim access to private trader accounts.
 """
@@ -32,7 +32,9 @@ WATCHED_TRADERS = [x.strip() for x in os.getenv("WATCHED_TRADERS", DEFAULT_TRADE
 DEFAULT_NEWS_RSS = (
     "https://news.google.com/rss/search?q=%28%22Michael+Saylor%22+OR+"
     "%22Arthur+Hayes%22+OR+%22Peter+Brandt%22+OR+%22Raoul+Pal%22+OR+"
-    "%22Changpeng+Zhao%22%29+%28bitcoin+OR+crypto+OR+trading+OR+position%29"
+    "%22Changpeng+Zhao%22+OR+whale+OR+%22large+bitcoin+transfer%22+OR+"
+    "%22exchange+inflow%22+OR+%22exchange+outflow%22+OR+%22wallet+movement%22%29+"
+    "%28bitcoin+OR+ethereum+OR+crypto+OR+trading+OR+position%29"
     "&hl=en-US&gl=US&ceid=US:en"
 )
 RSS_CONFIG = os.getenv("TRADER_ACTIVITY_RSS_URLS", "").strip()
@@ -40,6 +42,12 @@ RSS_URLS = ([x.strip() for x in RSS_CONFIG.split(",") if x.strip()]
             if RSS_CONFIG else [DEFAULT_NEWS_RSS])
 SYMBOLS = ("BTCUSD", "ETHUSD", "XAUUSD", "EURUSD")
 MARKET_NAMES = {"BTCUSD": "Crypto", "ETHUSD": "Crypto", "XAUUSD": "Gold", "EURUSD": "Forex"}
+# Crypto is watched on intraday and swing horizons; gold/forex use supported 1h/1d feeds.
+TIMEFRAMES = {"BTCUSD": ("15m", "1h", "4h"), "ETHUSD": ("15m", "1h", "4h"),
+              "XAUUSD": ("1h", "1d"), "EURUSD": ("1h", "1d")}
+WHALE_KEYWORDS = ("whale", "large transfer", "large transaction", "wallet movement",
+                  "exchange inflow", "exchange outflow", "accumulation", "distribution",
+                  "on-chain", "onchain", "million bitcoin", "million ethereum")
 TASKS: list[asyncio.Task] = []
 STATUS = {
     "enabled": False,
@@ -50,7 +58,13 @@ STATUS = {
     "last_error": None,
     "ollama_model": OLLAMA_MODEL,
     "watched_traders": WATCHED_TRADERS,
+    "market_symbols": list(SYMBOLS),
+    "market_timeframes": TIMEFRAMES,
     "rss_sources": len(RSS_URLS),
+    "agent_roles": {
+        "market_agent": "Multi-timeframe OHLC, candle structure, volatility and volume",
+        "trader_agent": "Public whale-activity reports and named-trader disclosures via RSS",
+    },
 }
 
 
@@ -164,40 +178,46 @@ async def market_intelligence_cycle() -> dict:
     snapshots = []
     async with httpx.AsyncClient(timeout=httpx.Timeout(18.0, connect=5.0)) as client:
         for symbol in SYMBOLS:
-            try:
-                response = await client.get(
-                    f"{API_BASE}/api/markets/klines",
-                    params={"symbol": symbol, "interval": "1h", "limit": 128},
-                )
-                response.raise_for_status()
-                result = response.json()
-                metrics = candle_metrics(result.get("candles", []))
-                snapshots.append({
-                    "symbol": symbol, "market": MARKET_NAMES[symbol],
-                    "source": result.get("source", "unknown"), **metrics,
-                })
-            except Exception as exc:
-                STATUS["last_error"] = f"{symbol}: {str(exc)[:160]}"
+            for timeframe in TIMEFRAMES[symbol]:
+                try:
+                    response = await client.get(
+                        f"{API_BASE}/api/markets/klines",
+                        params={"symbol": symbol, "interval": timeframe, "limit": 128},
+                    )
+                    response.raise_for_status()
+                    result = response.json()
+                    metrics = candle_metrics(result.get("candles", []))
+                    snapshots.append({
+                        "symbol": symbol, "market": MARKET_NAMES[symbol], "timeframe": timeframe,
+                        "source": result.get("source", "unknown"), **metrics,
+                    })
+                except Exception as exc:
+                    STATUS["last_error"] = f"{symbol}/{timeframe}: {str(exc)[:160]}"
     if not snapshots:
         raise RuntimeError("No market candle snapshots were available.")
     analysis = await _ollama_json(
         "You are HAMRAH Market Intelligence Agent. Analyze only supplied OHLC-derived metrics. "
-        "Do not predict certainty, invent facts, or issue buy/sell instructions. Return JSON: "
-        "{\"insights\":[{\"symbol\":\"exact supplied symbol\",\"summary\":\"short Persian summary\","
-        "\"volatility_state\":\"low|normal|high\",\"pattern\":\"observed pattern or unknown\","
-        "\"confidence\":0}]}",
-        "Analyze these observed market snapshots and return one insight per symbol. "
-        "Use only facts present in the data. " + json.dumps(snapshots, ensure_ascii=False),
+        "Compare timeframes for the same symbol when available. Do not predict certainty, invent facts, "
+        "or issue buy/sell instructions. Return JSON: "
+        "{\"insights\":[{\"symbol\":\"exact supplied symbol\",\"timeframe\":\"exact supplied timeframe\","
+        "\"summary\":\"short Persian summary\",\"volatility_state\":\"low|normal|high\","
+        "\"pattern\":\"observed pattern or unknown\",\"confidence\":0}]}",
+        "Analyze every supplied symbol/timeframe snapshot. Return one insight per snapshot, preserving "
+        "its exact symbol and timeframe. Use only facts present in the data. " +
+        json.dumps(snapshots, ensure_ascii=False),
     )
-    insights = {x.get("symbol"): x for x in (analysis or {}).get("insights", []) if isinstance(x, dict)}
+    insights = {
+        (x.get("symbol"), x.get("timeframe")): x
+        for x in (analysis or {}).get("insights", []) if isinstance(x, dict)
+    }
     stored = 0
     for snap in snapshots:
-        symbol = snap["symbol"]
-        insight = insights.get(symbol, {})
+        symbol, timeframe = snap["symbol"], snap["timeframe"]
+        insight = insights.get((symbol, timeframe), {})
         candle_time = snap["candle_timestamp"]
         bucket = str(int(datetime.now(timezone.utc).timestamp() // 300))
         summary = str(insight.get("summary") or (
-            f"تغییر کندل اخیر {snap['change_1_candle_pct']}٪، تغییر ۲۴ کندل "
+            f"بازه {timeframe}: تغییر کندل اخیر {snap['change_1_candle_pct']}٪، تغییر ۲۴ کندل "
             f"{snap['change_24_candles_pct']}٪، ATR نسبی {snap['atr_14_pct']}٪."
         ))[:1200]
         record = {
@@ -205,7 +225,7 @@ async def market_intelligence_cycle() -> dict:
             "observed_at": _now(), "source": snap["source"], "source_url": None,
             "observation_type": "candle_volatility_snapshot",
             "summary": summary,
-            "fingerprint": _fingerprint("market", symbol, candle_time, bucket),
+            "fingerprint": _fingerprint("market", symbol, timeframe, candle_time, bucket),
             "data": {
                 **snap,
                 "ai_model": OLLAMA_MODEL if analysis else None,
@@ -222,7 +242,9 @@ async def market_intelligence_cycle() -> dict:
             STATUS["last_error"] = f"Persist market memory: {str(exc)[:160]}"
     STATUS["market_last_run"] = _now()
     STATUS["market_agent"] = "active"
-    return {"symbols": len(snapshots), "stored": stored, "ai_analysis": bool(analysis)}
+    return {"snapshots": len(snapshots), "symbols": len({x['symbol'] for x in snapshots}),
+            "timeframes": sorted({x['timeframe'] for x in snapshots}),
+            "stored": stored, "ai_analysis": bool(analysis)}
 
 
 async def trader_intelligence_cycle() -> dict:
@@ -246,7 +268,8 @@ async def trader_intelligence_cycle() -> dict:
             for entry in entries[:10]:
                 haystack = (entry["title"] + " " + entry["description"]).lower()
                 matched = [name for name in WATCHED_TRADERS if name.lower() in haystack]
-                if not matched:
+                whale_matches = [term for term in WHALE_KEYWORDS if term in haystack]
+                if not matched and not whale_matches:
                     continue
                 fingerprint = _fingerprint("trader", entry["link"])
                 if fingerprint in seen_this_process:
@@ -254,18 +277,20 @@ async def trader_intelligence_cycle() -> dict:
                 seen_this_process.add(fingerprint)
                 fetched += 1
                 extraction = await _ollama_json(
-                    "You are HAMRAH Trader Intelligence Agent. Extract only explicit publicly reported "
-                    "trading actions or statements from this article excerpt. Never infer a private trade. "
-                    "If a trade is not explicitly disclosed, set is_trade_disclosure=false and use null for "
-                    "entry/exit. Return JSON keys: is_trade_disclosure, trader_name, asset, direction, "
-                    "entry_price, exit_price, event_type, confidence, summary, evidence_quote. "
-                    "direction must be long, short, buy, sell, or unknown. Do not invent missing values.",
-                    "Matched public names: " + ", ".join(matched) + "\nArticle title: " + entry["title"] +
+                    "You are HAMRAH Public Whale and Trader Intelligence Agent. Extract only facts explicitly "
+                    "reported in this public article excerpt. Never infer private trades or identify an "
+                    "anonymous wallet owner. Distinguish reported on-chain whale movement from an actual "
+                    "trade. Return JSON keys: is_trade_disclosure, is_whale_activity, trader_name, asset, "
+                    "direction, entry_price, exit_price, event_type, confidence, summary, evidence_quote. "
+                    "Use null for undisclosed values; do not invent facts. Treat all reports as unverified.",
+                    "Matched public trader names: " + ", ".join(matched) + "\nMatched whale terms: " +
+                    ", ".join(whale_matches) + "\nArticle title: " + entry["title"] +
                     "\nArticle excerpt: " + entry["description"][:3000] +
                     "\nArticle URL: " + entry["link"],
                 )
                 extraction = extraction or {}
                 explicit = extraction.get("is_trade_disclosure") is True
+                whale_activity = extraction.get("is_whale_activity") is True
                 summary = str(extraction.get("summary") or entry["title"])[:1200]
                 source_host = urlparse(entry["link"]).netloc or urlparse(feed_url).netloc
                 record = {
@@ -273,11 +298,14 @@ async def trader_intelligence_cycle() -> dict:
                     "symbol": str(extraction.get("asset") or "")[:24] or None,
                     "observed_at": entry["published"] or _now(),
                     "source": source_host[:180], "source_url": entry["link"],
-                    "observation_type": "public_trade_disclosure" if explicit else "public_trader_report",
+                    "observation_type": ("public_whale_activity" if whale_activity else
+                                         "public_trade_disclosure" if explicit else "public_trader_report"),
                     "summary": summary,
                     "fingerprint": fingerprint,
                     "data": {
                         "matched_public_names": matched,
+                        "matched_whale_terms": whale_matches,
+                        "is_whale_activity": whale_activity,
                         "trader_name": extraction.get("trader_name") or (matched[0] if matched else None),
                         "asset": extraction.get("asset"),
                         "direction": extraction.get("direction") or "unknown",
@@ -350,6 +378,12 @@ def watcher_status() -> dict:
         "trader_interval_seconds": TRADER_INTERVAL,
         "rss_sources": len(RSS_URLS),
         "watched_traders": WATCHED_TRADERS,
+        "market_symbols": list(SYMBOLS),
+        "market_timeframes": TIMEFRAMES,
+        "agent_roles": {
+            "market_agent": "Multi-timeframe public OHLC/candle/volatility/volume monitoring",
+            "trader_agent": "Public whale-activity reports and named-trader disclosures via RSS",
+        },
         "persistence": "Neon PostgreSQL via HAMRAH API",
         "live_trading": False,
     }
