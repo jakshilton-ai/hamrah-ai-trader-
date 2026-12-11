@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "backend/**"
+      - "worker/**"
+      - "worker/**"
       - ".github/workflows/multi-agent-tests.yml"
   push:
     branches: [main]
@@ -27,3 +29,20 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Compile backend modules
         run: python -m compileall -q .
+
+  watcher-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install lightweight watcher test dependency
+        run: python -m pip install httpx==0.28.1
+      - name: Run watcher unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Compile watcher modules
+        run: python -m compileall -q market_watchers.py worker.py
