@@ -1,0 +1,3 @@
+[submodule "agency/upstream"]
+	path = agency/upstream
+	url = https://github.com/msitarzewski/agency-agents.git
