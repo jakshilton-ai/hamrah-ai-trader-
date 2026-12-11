@@ -35,7 +35,9 @@ DEFAULT_NEWS_RSS = (
     "%22Changpeng+Zhao%22%29+%28bitcoin+OR+crypto+OR+trading+OR+position%29"
     "&hl=en-US&gl=US&ceid=US:en"
 )
-RSS_URLS = [x.strip() for x in os.getenv("TRADER_ACTIVITY_RSS_URLS", DEFAULT_NEWS_RSS).split(",") if x.strip()]
+RSS_CONFIG = os.getenv("TRADER_ACTIVITY_RSS_URLS", "").strip()
+RSS_URLS = ([x.strip() for x in RSS_CONFIG.split(",") if x.strip()]
+            if RSS_CONFIG else [DEFAULT_NEWS_RSS])
 SYMBOLS = ("BTCUSD", "ETHUSD", "XAUUSD", "EURUSD")
 MARKET_NAMES = {"BTCUSD": "Crypto", "ETHUSD": "Crypto", "XAUUSD": "Gold", "EURUSD": "Forex"}
 TASKS: list[asyncio.Task] = []
