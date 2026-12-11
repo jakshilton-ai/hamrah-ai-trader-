@@ -157,7 +157,7 @@ async def get_json(client: httpx.AsyncClient, url: str) -> dict:
     return response.json()
 
 
-KRAKEN_PAIRS = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD"}
+KRAKEN_PAIRS = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD", "SOLUSD": "SOLUSD", "XRPUSD": "XRPUSD", "DOGEUSD": "DOGEUSD", "LTCUSD": "LTCUSD"}
 
 async def crypto_price(client: httpx.AsyncClient, symbol: str) -> dict:
     pair = KRAKEN_PAIRS[symbol]
@@ -178,12 +178,23 @@ async def gold_price(client: httpx.AsyncClient) -> dict:
     return {"price": float(data["price"]), "quote": "USD/oz", "source": "Gold-API"}
 
 
-async def forex_price(client: httpx.AsyncClient) -> dict:
+async def forex_pair_price(client: httpx.AsyncClient, currency: str, inverse: bool = True) -> dict:
     data = await get_json(client, "https://open.er-api.com/v6/latest/USD")
-    if data.get("result") != "success" or not data.get("rates", {}).get("EUR"):
-        raise ValueError("Forex provider returned no EUR rate")
-    return {"price": 1.0 / float(data["rates"]["EUR"]), "quote": "USD per EUR",
+    rate = data.get("rates", {}).get(currency)
+    if data.get("result") != "success" or not rate:
+        raise ValueError("Forex provider returned no " + currency + " rate")
+    value = float(rate)
+    if inverse:
+        value = 1.0 / value
+    return {"price": value, "quote": "USD per " + currency if inverse else currency + " per USD",
             "source": "ExchangeRate-API (derived from USD base)"}
+
+async def forex_price(client: httpx.AsyncClient) -> dict:
+    return await forex_pair_price(client, "EUR")
+
+async def get_metal_price(client: httpx.AsyncClient, metal: str) -> dict:
+    data = await get_json(client, f"https://api.gold-api.com/price/{metal}")
+    return {"price": float(data["price"]), "quote": "USD/oz", "source": "Gold-API"}
 
 
 async def market_item(client: httpx.AsyncClient, market: str, symbol: str, getter) -> dict:
@@ -337,10 +348,15 @@ async def markets():
     timeout = httpx.Timeout(8.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
         jobs = [
-            market_item(client, "Crypto", "BTC/USD", lambda c: crypto_price(c, "BTCUSD")),
-            market_item(client, "Crypto", "ETH/USD", lambda c: crypto_price(c, "ETHUSD")),
+            *[market_item(client, "Crypto", label, lambda c, sym=sym: crypto_price(c, sym))
+              for sym, label in (("BTCUSD","BTC/USD"),("ETHUSD","ETH/USD"),("SOLUSD","SOL/USD"),
+                                 ("XRPUSD","XRP/USD"),("DOGEUSD","DOGE/USD"),("LTCUSD","LTC/USD"))],
             market_item(client, "Gold", "XAU/USD", gold_price),
-            market_item(client, "Forex", "EUR/USD", forex_price),
+            market_item(client, "Metals", "XAG/USD", lambda c: get_metal_price(c, "XAG")),
+            market_item(client, "Forex", "EUR/USD", lambda c: forex_pair_price(c, "EUR")),
+            market_item(client, "Forex", "GBP/USD", lambda c: forex_pair_price(c, "GBP")),
+            market_item(client, "Forex", "USD/JPY", lambda c: forex_pair_price(c, "JPY", inverse=False)),
+            market_item(client, "Forex", "AUD/USD", lambda c: forex_pair_price(c, "AUD")),
         ]
         items = await asyncio.gather(*jobs)
     return {"items": items, "as_of": now_iso(),
@@ -349,9 +365,10 @@ async def markets():
 
 @app.get("/api/markets/klines")
 async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
-    allowed_symbols = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD"}
+    allowed_symbols = KRAKEN_PAIRS
+    yahoo_symbols = {"XAUUSD": "XAUUSD=X", "XAGUSD": "XAGUSD=X", "EURUSD": "EURUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
     kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
-    if symbol not in {**allowed_symbols, "XAUUSD": "XAUUSD=X", "EURUSD": "EURUSD=X"} or interval not in kraken_intervals or not 32 <= limit <= 512:
+    if symbol not in {**allowed_symbols, **yahoo_symbols} or interval not in kraken_intervals or not 32 <= limit <= 512:
         raise HTTPException(422, "Unsupported symbol/interval or candle count (32–512).")
     try:
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=True,
@@ -372,8 +389,8 @@ async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: in
                 source = "Kraken public OHLC"
             else:
                 if interval not in ("1h", "1d"):
-                    raise ValueError("Gold/Forex candles support 1h and 1d only.")
-                ticker = "XAUUSD=X" if symbol == "XAUUSD" else "EURUSD=X"
+                    raise ValueError("Metals/Forex candles support 1h and 1d only.")
+                ticker = yahoo_symbols[symbol]
                 period = "1mo" if interval == "1h" else "6mo"
                 response = await client.get(
                     f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}",
