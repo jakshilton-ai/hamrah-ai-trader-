@@ -25,3 +25,21 @@ Worker listens only on 127.0.0.1:8787. Do not expose port 8787 directly to the i
 
 ## Safety
 The worker has no trading, wallet, exchange-order or withdrawal endpoints. Kronos output is a research forecast only. It must not bypass deterministic risk controls. Keep the token secret; never commit `.env`.
+
+
+## دو عامل پایش و حافظه بلندمدت
+
+هنگام روشن‌بودن Worker، دو عامل پس‌زمینه اجرا می‌شوند:
+- **Market Intelligence Agent** هر ۶۰ ثانیه داده کندل عمومی ۱ ساعته BTC، ETH، طلا و EUR/USD را می‌خواند، تغییر قیمت، ATR نسبی، دامنه نوسان، حجم و کندل آخر را تحلیل و با Ollama خلاصه می‌کند.
+- **Trader Intelligence Agent** هر ۵ دقیقه RSS عمومی خبرها را بررسی می‌کند و با Ollama فقط گزارش‌های قابل انتساب به معامله‌گران فهرست‌شده را استخراج می‌کند. معامله خصوصی قابل مشاهده نیست؛ خروجی به‌عنوان گزارش عمومیِ تأییدنشده ذخیره می‌شود، مگر اینکه شواهد مستقل اضافه شود.
+
+هر دو عامل رکوردها را از مسیر احراز هویت‌شده به API HAMRAH و جدول `market_observations` در Neon PostgreSQL می‌فرستند. داشبورد می‌تواند وضعیت و حافظه اخیر را بخواند. فهرست RSS و معامله‌گران از متغیرهای محیطی قابل تنظیم است.
+
+برای فعال‌سازی:
+1. `worker/.env.example` را به `.env` کپی کن و همان `HAMRAH_WORKER_TOKEN` امنی را که در Render به‌عنوان `AI_WORKER_TOKEN` و `AI_WORKER_TOKEN`/توکن Worker تنظیم شده استفاده کن؛ مقدار واقعی را هرگز commit نکن.
+2. `HAMRAH_API_BASE_URL` را روی نشانی واقعی Render بگذار.
+3. `HAMRAH_WATCHERS_ENABLED=true` را نگه دار و Worker را با `start_windows.ps1` اجرا کن.
+4. برای خبرهای اختصاصی، URL فیدهای RSS عمومی و معتبر را در `TRADER_ACTIVITY_RSS_URLS` وارد کن.
+5. برای اجرای پایدار، رایانه باید روشن، متصل به اینترنت و Worker فعال بماند؛ Render رایگان و مرورگر موبایل به‌تنهایی اجرای ۲۴/۷ را تضمین نمی‌کنند. برای پایداری مستقل، Worker را روی میزبان همیشه‌روشن اجرا کن.
+
+این دو عامل دسترسی به حساب خصوصی، سفارش‌های صرافی یا معاملات محرمانه افراد ندارند و هیچ معامله‌ای باز نمی‌کنند.
