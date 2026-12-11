@@ -87,6 +87,14 @@
  <div id="kronosReply" class="empty">خروجی Kronos صرفاً پیش‌بینی پژوهشی است و سیگنال قطعی خرید/فروش نیست.</div>
  <small class="muted">کلیدها و توکن‌ها را در کد سایت یا GitHub قرار نده. این نسخه فقط گفت‌وگو و پیش‌بینی پژوهشی دارد؛ معامله واقعی غیرفعال است.</small>
 </section>
+<section class="card" id="researchMemoryPanel" style="margin-top:12px">
+ <div class="row"><strong>دو عامل پایش دائمی و حافظه پژوهشی</strong><button class="secondary" id="refreshResearchMemory">به‌روزرسانی</button></div>
+ <div id="watcherStatus" class="empty">وضعیت عامل‌های پایش پس از اتصال Worker نمایش داده می‌شود.</div>
+ <div class="status"><span>تعداد مشاهدات بازار</span><b id="marketMemoryCount">—</b></div>
+ <div class="status"><span>گزارش‌های معامله‌گران عمومی</span><b id="traderMemoryCount">—</b></div>
+ <div id="researchMemoryItems" class="empty">برای مشاهده حافظه بلندمدت، توکن داشبورد را در بخش تنظیمات هوش مصنوعی وارد کن.</div>
+ <small class="muted">اطلاعات در Neon PostgreSQL ذخیره می‌شوند. گزارش عمومی معامله‌گران تا زمان راستی‌آزمایی مستقل، معامله قطعی محسوب نمی‌شود.</small>
+</section>
 <h3 class="section-title">ابزارهای نسخه اول</h3>
 <div class="tabs">
  <button class="active" data-tab="overview">وضعیت سیستم</button>
@@ -482,6 +490,50 @@ render();
   status.textContent='اسکن بازار و بازکردن معاملات جدید متوقف شد. مدیریت معامله مجازی باز مستقل ادامه دارد.';
   monitorPaperTrades();
  });
+})();
+</script>
+
+
+<script>
+/* Read-only view of the persistent research memory and background agents. */
+(function(){
+ const $=id=>document.getElementById(id);
+ const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(new RegExp("/+$"),""));
+ const token=()=>sessionStorage.getItem('hamrah_ai_dashboard_token_v1')||(($('aiToken')&&$('aiToken').value)||'').trim();
+ const safe=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+ async function refresh(){
+  $('watcherStatus').textContent='در حال بررسی دو عامل و دریافت حافظه از سرور…';
+  try{
+   const statusResponse=await fetch(base()+'/api/ai/status',{cache:'no-store'});
+   const status=statusResponse.ok?await statusResponse.json():{};
+   const watchers=status.watchers||{};
+   $('watcherStatus').textContent='Worker: '+(status.status||'نامشخص')+
+    ' · عامل بازار: '+(watchers.market_agent||'در انتظار اتصال')+
+    ' · عامل معامله‌گران: '+(watchers.trader_agent||'در انتظار اتصال')+
+    ' · فاصله پایش بازار: '+(watchers.market_interval_seconds||60)+' ثانیه'+
+    ' · فاصله پایش خبرها: '+(watchers.trader_interval_seconds||300)+' ثانیه'+
+    (watchers.last_error?' · خطا: '+watchers.last_error:'');
+   if(!token()){
+    $('researchMemoryItems').textContent='برای خواندن حافظه، توکن داشبورد را در بخش هوش مصنوعی وارد و ذخیره کن.';
+    return;
+   }
+   const response=await fetch(base()+'/api/research/memory?limit=20',{headers:{'X-Hamrah-Token':token()},cache:'no-store'});
+   const data=await response.json();if(!response.ok)throw new Error(data.detail||'خطای دریافت حافظه');
+   const counts=data.counts||{};
+   $('marketMemoryCount').textContent=counts.market_intelligence??0;
+   $('traderMemoryCount').textContent=counts.trader_intelligence??0;
+   const items=data.items||[];
+   $('researchMemoryItems').innerHTML=items.length?items.map(item=>
+    '<div class="trade"><b>'+safe(item.agent==='market_intelligence'?'عامل هوشمندی بازار':'عامل هوشمندی معامله‌گران')+
+    ' · '+safe(item.symbol||item.market)+'</b><br>'+safe(item.summary)+
+    '<br><small class="muted">'+safe(item.observed_at)+' · '+safe(item.source)+
+    (item.source_url?' · <a target="_blank" rel="noopener" href="'+safe(item.source_url)+'">منبع عمومی</a>':'')+
+    ' · '+safe(item.observation_type)+'</small></div>'
+   ).join(''):'هنوز مشاهده‌ای در حافظه ثبت نشده است.';
+  }catch(e){$('watcherStatus').textContent='وضعیت/حافظه در دسترس نیست: '+String(e.message||e)}
+ }
+ const btn=$('refreshResearchMemory');if(btn)btn.addEventListener('click',refresh);
+ if($('researchMemoryPanel'))refresh();
 })();
 </script>
 

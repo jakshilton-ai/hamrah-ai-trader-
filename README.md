@@ -69,3 +69,14 @@
 ## Multi-agent research layer (v1)
 
 The `backend/` strategy analysis now includes eight deterministic specialist reviewers (trend, momentum, MACD, volume, structure, volatility, risk and reviewer). They are transparent rule-based agents, not eight independent LLM instances. Consensus can veto a candidate; it cannot bypass the deterministic risk engine. The mobile dashboard displays the individual votes. This remains research and paper-trading only. See `docs/MULTI_AGENT_RESEARCH.md` and run backend unit tests before deployment.
+
+
+## دو عامل پایش دائمی و حافظه بلندمدت (نسخه توسعه)
+
+در شاخه توسعه `feature/continuous-market-memory-agents` دو عامل پژوهشی پس‌زمینه اضافه شده‌اند:
+- عامل هوشمندی بازار: پایش کندل‌های عمومی ۱ ساعته BTC، ETH، طلا و EUR/USD؛ محاسبه تغییرات، ATR نسبی، دامنه نوسان، حجم و روند؛ خلاصه‌سازی اختیاری با Ollama.
+- عامل هوشمندی معامله‌گران: بررسی RSS عمومی خبرها درباره معامله‌گران مطرح و استخراج فقط افشاگری‌ها/اظهارنظرهای قابل انتساب با Ollama. گزارش‌ها تا تأیید مستقل «گزارش عمومی تأییدنشده» می‌مانند.
+
+مشاهدات در جدول `market_observations` پایگاه Neon PostgreSQL ذخیره و از داشبورد قابل مشاهده می‌شوند. Worker باید روی رایانه/میزبان روشن و متصل به اینترنت اجرا شود؛ سرویس رایگان Render یا بازبودن صفحه موبایل به‌تنهایی اجرای ۲۴/۷ را تضمین نمی‌کند. برای مراحل نصب و متغیرهای محیطی به `worker/README.md` مراجعه شود.
+
+این دو عامل دسترسی به حساب خصوصی افراد یا سفارش‌های محرمانه ندارند و هیچ معامله‌ای انجام نمی‌دهند. دو نقش مستقل از یک مدل Ollama مشترک استفاده می‌کنند؛ به معنی دو مدل زبانی مستقل نیستند.
