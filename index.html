@@ -498,7 +498,7 @@ render();
 /* Read-only view of the persistent research memory and background agents. */
 (function(){
  const $=id=>document.getElementById(id);
- const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
+ const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(new RegExp("/+$"),""));
  const token=()=>sessionStorage.getItem('hamrah_ai_dashboard_token_v1')||(($('aiToken')&&$('aiToken').value)||'').trim();
  const safe=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
  async function refresh(){
