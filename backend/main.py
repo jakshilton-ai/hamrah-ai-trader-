@@ -29,6 +29,7 @@ from pydantic import BaseModel, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from market_selector import choose_ai_candidate
+from agency_runtime import run_agency_review
 
 APP_VERSION = "0.2.0"
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
@@ -786,3 +787,20 @@ async def ai_ollama_chat(payload: AIChatRequest, x_hamrah_token: str | None = He
 async def ai_kronos_forecast(payload: KronosForecastRequest, x_hamrah_token: str | None = Header(default=None)):
     authorize_dashboard(x_hamrah_token)
     return await call_worker("/kronos/forecast", payload.model_dump())
+
+
+class AgencyReviewRequest(BaseModel):
+    market: str = Field(default="unknown", max_length=40)
+    symbol: str = Field(default="unknown", max_length=24)
+    timeframe: str = Field(default="unknown", max_length=20)
+    observed_at: str = Field(default="", max_length=80)
+    source: str = Field(default="", max_length=180)
+    observations: dict = Field(default_factory=dict)
+
+
+@app.post("/api/ai/agency/review")
+async def ai_agency_review(payload: AgencyReviewRequest,
+                           x_hamrah_token: str | None = Header(default=None)):
+    """Run three prompt-specialists through the private Ollama worker; research only."""
+    authorize_dashboard(x_hamrah_token)
+    return await run_agency_review(payload.model_dump())
