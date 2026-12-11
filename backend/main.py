@@ -26,6 +26,7 @@ from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
+from multi_agent import evaluate_agents
 
 APP_VERSION = "0.2.0"
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
@@ -496,6 +497,14 @@ async def analyze_strategy(payload: StrategyRequest):
         if result["size"] <= 0:
             result["tradable"] = False
             result["reason"] = "Position size is too small for the virtual $1 balance."
+    # Eight deterministic specialist agents review every candidate. A failed
+    # consensus or risk gate can veto a signal, never increase its risk.
+    multi_agent = evaluate_agents(result, payload.balance, payload.max_risk_pct)
+    result["multi_agent"] = multi_agent
+    if not multi_agent["approved"]:
+        result["tradable"] = False
+        result["signal"] = "wait"
+        result["reason"] = multi_agent["reason"]
     return result
 
 
