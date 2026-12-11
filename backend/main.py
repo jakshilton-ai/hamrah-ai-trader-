@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sqlite3
+import secrets
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -105,6 +106,13 @@ def db():
 def init_db() -> None:
     with db() as con:
         if USE_POSTGRES:
+            con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
+                id BIGSERIAL PRIMARY KEY, agent TEXT NOT NULL, market TEXT NOT NULL,
+                symbol TEXT, observed_at TEXT NOT NULL, source TEXT NOT NULL,
+                source_url TEXT, observation_type TEXT NOT NULL, summary TEXT NOT NULL,
+                data_json TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )""")
             con.execute("""CREATE TABLE IF NOT EXISTS paper_trades (
                 id BIGSERIAL PRIMARY KEY, market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
                 entry DOUBLE PRECISION NOT NULL, stop_loss DOUBLE PRECISION NOT NULL, size DOUBLE PRECISION NOT NULL,
@@ -241,6 +249,79 @@ def root():
 def health():
     return {"status": "ok", "version": APP_VERSION, "timestamp": now_iso(),
             "live_trading": False, "database": "postgresql" if USE_POSTGRES else "sqlite"}
+
+
+class ResearchObservationRequest(BaseModel):
+    agent: Literal["market_intelligence", "trader_intelligence"]
+    market: str = Field(default="Unknown", max_length=40)
+    symbol: str | None = Field(default=None, max_length=24)
+    observed_at: str = Field(min_length=10, max_length=80)
+    source: str = Field(min_length=1, max_length=180)
+    source_url: str | None = Field(default=None, max_length=1200)
+    observation_type: str = Field(min_length=1, max_length=60)
+    summary: str = Field(min_length=1, max_length=1200)
+    fingerprint: str = Field(min_length=16, max_length=128)
+    data: dict = Field(default_factory=dict)
+
+
+def authorize_research_worker(supplied: str | None) -> None:
+    expected = os.getenv("AI_WORKER_TOKEN", "")
+    if not expected or not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(401, "Research worker authentication failed.")
+
+
+@app.post("/api/research/observations")
+def save_research_observation(payload: ResearchObservationRequest,
+                              x_research_token: str | None = Header(default=None)):
+    authorize_research_worker(x_research_token)
+    encoded = json.dumps(payload.data, ensure_ascii=False, separators=(",", ":"))
+    if len(encoded) > 30000:
+        raise HTTPException(413, "Research observation payload is too large.")
+    with db() as con:
+        cur = con.execute(
+            """INSERT INTO market_observations
+            (agent,market,symbol,observed_at,source,source_url,observation_type,
+             summary,data_json,fingerprint,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(fingerprint) DO NOTHING""",
+            (payload.agent, payload.market, payload.symbol, payload.observed_at,
+             payload.source, payload.source_url, payload.observation_type,
+             payload.summary, encoded, payload.fingerprint, now_iso())
+        )
+        created = cur.rowcount > 0
+    return {"stored": created, "agent": payload.agent, "fingerprint": payload.fingerprint}
+
+
+@app.get("/api/research/memory")
+def research_memory(limit: int = 30, agent: str | None = None,
+                    x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    limit = max(1, min(int(limit), 100))
+    with db() as con:
+        if agent in ("market_intelligence", "trader_intelligence"):
+            rows = con.execute(
+                "SELECT * FROM market_observations WHERE agent=? ORDER BY id DESC LIMIT ?",
+                (agent, limit)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM market_observations ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
+        counts = con.execute(
+            "SELECT agent, COUNT(*) AS total FROM market_observations GROUP BY agent"
+        ).fetchall()
+    items = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["data"] = json.loads(item.pop("data_json"))
+        except Exception:
+            item["data"] = {}
+            item.pop("data_json", None)
+        items.append(item)
+    return {"items": items, "counts": {r["agent"]: r["total"] for r in counts},
+            "database": "postgresql" if USE_POSTGRES else "sqlite",
+            "as_of": now_iso()}
 
 
 @app.get("/api/markets")
