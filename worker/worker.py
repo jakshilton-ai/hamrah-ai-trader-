@@ -165,3 +165,75 @@ async def forecast(payload: ForecastRequest, authorization: str | None = Header(
         raise
     except Exception as exc:
         raise HTTPException(503, f"Kronos forecast unavailable: {str(exc)[:240]}")
+
+
+class MarketSelectRequest(BaseModel):
+    candidates: list[dict] = Field(min_length=1, max_length=4)
+
+
+@app.post("/market/select")
+async def market_select(payload: MarketSelectRequest, authorization: str | None = Header(default=None)):
+    """Use Ollama to rank only server-approved, risk-gated paper candidates."""
+    authorize(authorization)
+    eligible = [c for c in payload.candidates if c.get("tradable") is True
+                and c.get("signal") in ("long", "short")
+                and c.get("scan_symbol")]
+    if not eligible:
+        return {"mode": "ollama_ai", "selected_symbol": None, "ranking": [],
+                "summary": "هیچ گزینه‌ای از دروازه ریسک عبور نکرده است.",
+                "live_trading": False}
+    compact = []
+    for c in eligible:
+        compact.append({
+            "symbol": c.get("scan_symbol"), "market": c.get("market"),
+            "side": c.get("side"), "confidence": c.get("confidence"),
+            "risk_reward": c.get("risk_reward"),
+            "consensus": c.get("multi_agent", {}).get("consensus"),
+            "risk_gate": c.get("multi_agent", {}).get("risk_gate"),
+            "indicators": c.get("indicators"), "kronos": c.get("kronos"),
+        })
+    system = (
+        "You are HAMRAH's cautious market-selection analyst. Compare only supplied eligible candidates. "
+        "Do not invent symbols, prices, signals, indicators, forecasts, or setups. Do not change side, "
+        "stop loss, take profit, size, or risk. Prefer agreement between technical evidence, specialist "
+        "consensus, and Kronos when a real Kronos forecast is present. Penalize uncertainty, weak volume, "
+        "extreme RSI, and disagreement. If none is convincingly better, return selected_symbol null. "
+        "Return ONLY valid JSON with keys selected_symbol, ranking, summary. ranking is an array of "
+        "{symbol, score, reason}; score is 0..100. Use only supplied symbols."
+    )
+    prompt = "Rank these risk-gated candidates for research/paper trading. Candidates:\\n" + __import__("json").dumps(compact, ensure_ascii=False)
+    body = {"model": OLLAMA_MODEL, "stream": False, "format": "json",
+            "messages": [{"role": "system", "content": system},
+                         {"role": "user", "content": prompt}],
+            "options": {"temperature": 0.1}}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
+            response = await client.post(f"{OLLAMA_URL}/api/chat", json=body)
+            response.raise_for_status()
+            raw = response.json().get("message", {}).get("content", "")
+        import json
+        parsed = json.loads(raw)
+        allowed = {c["scan_symbol"] for c in eligible}
+        selected = parsed.get("selected_symbol")
+        if selected not in allowed:
+            selected = None
+        ranking = []
+        for item in parsed.get("ranking", []):
+            symbol = item.get("symbol")
+            if symbol not in allowed:
+                continue
+            try:
+                score = max(0, min(100, float(item.get("score", 0))))
+            except (TypeError, ValueError):
+                score = 0
+            ranking.append({"symbol": symbol, "score": score,
+                            "reason": str(item.get("reason", ""))[:400]})
+        if selected and not any(x["symbol"] == selected for x in ranking):
+            ranking.insert(0, {"symbol": selected, "score": 50,
+                               "reason": "انتخاب مدل؛ توضیح رتبه‌بندی موجود نیست."})
+        return {"mode": "ollama_ai", "model": OLLAMA_MODEL,
+                "selected_symbol": selected, "ranking": ranking[:4],
+                "summary": str(parsed.get("summary", ""))[:600],
+                "eligible_count": len(eligible), "live_trading": False}
+    except Exception as exc:
+        raise HTTPException(503, f"Ollama market selector unavailable: {str(exc)[:200]}")
