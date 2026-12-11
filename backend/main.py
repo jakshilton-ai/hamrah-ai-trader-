@@ -123,6 +123,13 @@ def init_db() -> None:
             )""")
             columns = {row["column_name"] for row in con.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='paper_trades'").fetchall()}
         else:
+            con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, market TEXT NOT NULL,
+                symbol TEXT, observed_at TEXT NOT NULL, source TEXT NOT NULL,
+                source_url TEXT, observation_type TEXT NOT NULL, summary TEXT NOT NULL,
+                data_json TEXT NOT NULL, fingerprint TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL
+            )""")
             con.execute("""CREATE TABLE IF NOT EXISTS paper_trades (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, market TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
                 entry REAL NOT NULL, stop_loss REAL NOT NULL, size REAL NOT NULL, risk_amount REAL NOT NULL,
