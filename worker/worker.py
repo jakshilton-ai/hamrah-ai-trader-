@@ -5,6 +5,7 @@ Expose only through a private tunnel; never port-forward this service openly.
 from __future__ import annotations
 
 import os
+import asyncio
 import secrets
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ import httpx
 import pandas as pd
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
+from market_watchers import start_watchers, stop_watchers, watcher_status
 
 ROOT = Path(__file__).resolve().parent
 KRONOS_REPO = Path(os.getenv("KRONOS_REPO", str(ROOT / "vendor" / "Kronos")))
@@ -25,7 +27,17 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 KRONOS_TOKENIZER = os.getenv("KRONOS_TOKENIZER", "NeoQuasar/Kronos-Tokenizer-base")
 KRONOS_MODEL = os.getenv("KRONOS_MODEL", "NeoQuasar/Kronos-small")
 KRONOS_DEVICE = os.getenv("KRONOS_DEVICE", "cpu")
-app = FastAPI(title="HAMRAH Private AI Worker", version="0.1.0")
+app = FastAPI(title="HAMRAH Private AI Worker", version="0.2.0")
+
+
+@app.on_event("startup")
+async def start_background_watchers():
+    start_watchers()
+
+
+@app.on_event("shutdown")
+async def stop_background_watchers():
+    await stop_watchers()
 _predictor = None
 _model_error: str | None = None
 
@@ -107,6 +119,7 @@ async def health(authorization: str | None = Header(default=None)):
         "kronos_model": KRONOS_MODEL,
         "kronos_device": KRONOS_DEVICE,
         "kronos_error": _model_error,
+        "watchers": watcher_status(),
         "live_trading": False
     }
 
