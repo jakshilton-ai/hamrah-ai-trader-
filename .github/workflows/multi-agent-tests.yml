@@ -5,12 +5,12 @@ on:
     paths:
       - "backend/**"
       - "worker/**"
-      - "worker/**"
       - ".github/workflows/multi-agent-tests.yml"
   push:
     branches: [main]
     paths:
       - "backend/**"
+      - "worker/**"
 
 jobs:
   test:
