@@ -643,10 +643,14 @@ async def paper_auto_cycle():
         except Exception:
             pass
     scan = await scan_strategies()
+    selection = scan.get("selection") or {}
+    if selection.get("mode") != "ollama_ai":
+        return {"action": "ai_selection_required", "scan": scan, "monitor": monitor,
+                "message": "No automatic paper entry: connected Ollama must select a risk-approved market; AI abstention or fallback never opens a trade."}
     best = scan.get("best")
     if not best:
         return {"action": "wait", "scan": scan, "monitor": monitor,
-                "message": "No valid entry setup was found in available markets."}
+                "message": "Ollama abstained or no risk-approved setup was found."}
     payload = PaperTradeRequest(
         market=best["market"], symbol=best["symbol"], side=best["side"],
         balance=1.0, entry=best["entry_reference"], stop_loss=best["stop_loss"],
