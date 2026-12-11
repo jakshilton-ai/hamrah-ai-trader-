@@ -510,8 +510,9 @@ render();
    $('watcherStatus').textContent='Worker: '+(status.status||'نامشخص')+
     ' · عامل بازار: '+(watchers.market_agent||'در انتظار اتصال')+
     ' · عامل معامله‌گران: '+(watchers.trader_agent||'در انتظار اتصال')+
+    ' · پوشش بازار: '+(watchers.market_symbols||[]).join(', ')+' / '+Object.entries(watchers.market_timeframes||{}).map(([k,v])=>k+':'+v.join('+')).join('، ')+
     ' · فاصله پایش بازار: '+(watchers.market_interval_seconds||60)+' ثانیه'+
-    ' · فاصله پایش خبرها: '+(watchers.trader_interval_seconds||300)+' ثانیه'+
+    ' · فاصله پایش نهنگ‌ها/معامله‌گران: '+(watchers.trader_interval_seconds||300)+' ثانیه'+
     (watchers.last_error?' · خطا: '+watchers.last_error:'');
    if(!token()){
     $('researchMemoryItems').textContent='برای خواندن حافظه، توکن داشبورد را در بخش هوش مصنوعی وارد و ذخیره کن.';
