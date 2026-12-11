@@ -25,6 +25,16 @@ class MultiAgentTests(unittest.TestCase):
         self.assertFalse(result["approved"])
         self.assertEqual(result["decision"],"wait")
         self.assertEqual(len(result["votes"]),8)
+    def test_short_consensus_is_supported(self):
+        data=self.sample()
+        data.update({"signal":"short","side":"short","entry_reference":99.0,
+                     "stop_loss":101.0,"take_profit":95.0,
+                     "score":{"long":0,"short":5},
+                     "indicators":{"ema20":99.5,"ema50":100.5,"rsi14":42.0,
+                                   "atr14":1.3,"macd_histogram":-0.4,"volume_ratio":1.2}})
+        result=evaluate_agents(data,1.0,1.0)
+        self.assertTrue(result["approved"])
+        self.assertEqual(result["decision"],"short")
 
 if __name__ == "__main__":
     unittest.main()
