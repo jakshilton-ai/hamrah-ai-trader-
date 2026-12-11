@@ -39,12 +39,19 @@ class MarketSelectorTests(unittest.TestCase):
         self.assertIsNone(chosen)
         self.assertIsNone(meta["selected_symbol"])
 
-    def test_unknown_ai_symbol_is_rejected(self):
+    def test_unknown_ai_symbol_is_rejected_without_fallback(self):
         chosen, meta = choose_ai_candidate([candidate("BTCUSD")], {
             "mode": "ollama_ai", "selected_symbol": "DOGEUSD"
         })
-        self.assertEqual(chosen["scan_symbol"], "BTCUSD")
-        self.assertEqual(meta["mode"], "rules_fallback")
+        self.assertIsNone(chosen)
+        self.assertEqual(meta["mode"], "ollama_abstained")
+
+    def test_ai_abstention_does_not_open_trade(self):
+        chosen, meta = choose_ai_candidate([candidate("BTCUSD")], {
+            "mode": "ollama_ai", "selected_symbol": None, "summary": "No clear setup"
+        })
+        self.assertIsNone(chosen)
+        self.assertEqual(meta["mode"], "ollama_abstained")
 
 
 if __name__ == "__main__":
