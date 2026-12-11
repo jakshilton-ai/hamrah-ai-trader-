@@ -28,8 +28,8 @@ class MarketSelectorTests(unittest.TestCase):
         chosen, meta = choose_ai_candidate([a, b], {
             "mode": "ollama_ai", "selected_symbol": "BTCUSD", "ranking": []
         })
-        self.assertEqual(chosen["scan_symbol"], "ETHUSD")
-        self.assertEqual(meta["mode"], "rules_fallback")
+        self.assertIsNone(chosen)
+        self.assertEqual(meta["mode"], "ollama_abstained")
 
     def test_no_candidate_means_no_trade(self):
         chosen, meta = choose_ai_candidate(
