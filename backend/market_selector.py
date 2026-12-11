@@ -15,17 +15,24 @@ def choose_ai_candidate(candidates: list[dict[str, Any]], ai_result: dict[str, A
         and (item["multi_agent"].get("risk_gate") or {}).get("passed") is True
     }
     selected_symbol = ai_result.get("selected_symbol")
-    if selected_symbol in eligible and ai_result.get("mode") == "ollama_ai":
-        selected = eligible[selected_symbol]
-        metadata = {
-            "mode": "ollama_ai", "model": ai_result.get("model", "unknown"),
-            "selected_symbol": selected_symbol,
-            "ranking": [r for r in ai_result.get("ranking", [])
-                        if isinstance(r, dict) and r.get("symbol") in eligible][:4],
-            "summary": str(ai_result.get("summary", ""))[:600],
+    if ai_result.get("mode") == "ollama_ai":
+        if selected_symbol in eligible:
+            selected = eligible[selected_symbol]
+            metadata = {
+                "mode": "ollama_ai", "model": ai_result.get("model", "unknown"),
+                "selected_symbol": selected_symbol,
+                "ranking": [r for r in ai_result.get("ranking", [])
+                            if isinstance(r, dict) and r.get("symbol") in eligible][:4],
+                "summary": str(ai_result.get("summary", ""))[:600],
+                "eligible_count": len(eligible),
+            }
+            return selected, metadata
+        return None, {
+            "mode": "ollama_abstained", "model": ai_result.get("model", "unknown"),
+            "selected_symbol": None, "ranking": [],
+            "summary": str(ai_result.get("summary") or "مدل هوش مصنوعی از انتخاب بازار خودداری کرد.")[:600],
             "eligible_count": len(eligible),
         }
-        return selected, metadata
     fallback = sorted(eligible.values(), key=lambda x: (
         float(x.get("confidence") or 0),
         float((x.get("indicators") or {}).get("volume_ratio") or 0)
