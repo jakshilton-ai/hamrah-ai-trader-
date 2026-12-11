@@ -46,7 +46,7 @@ app = FastAPI(title="HAMRAH AI TRADER API", version=APP_VERSION,
               description="Market data and simulated paper trading only. No live order execution.")
 app.add_middleware(
     CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type"]
+    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
 )
 
 
