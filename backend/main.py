@@ -700,11 +700,35 @@ async def scan_strategies():
     if not eligible:
         selection["mode"] = "no_eligible_candidate"
         selection["summary"] = "هیچ بازاری از اجماع هشت عامل و دروازه ریسک عبور نکرد."
+
+    # The Agency-inspired prompt specialists add a research-only review to the
+    # selected, already risk-approved candidate. Their output never authorizes
+    # an entry, changes sizing, or overrides the deterministic risk engine.
+    agency_review = {"status": "not_run", "recommendation": "wait",
+                     "reason": "no_risk_approved_candidate_or_ollama_unavailable"}
+    if best and worker.get("status") == "reachable" and worker.get("ollama") == "connected":
+        try:
+            agency_review = await run_agency_review({
+                "market": best.get("market", "unknown"),
+                "symbol": best.get("symbol", "unknown"),
+                "timeframe": best.get("interval", "1h"),
+                "observed_at": now_iso(),
+                "source": "HAMRAH public market-data and deterministic research pipeline",
+                "observations": {
+                    "candidate": best,
+                    "selection": selection,
+                    "kronos": best.get("kronos"),
+                    "specialist_consensus": best.get("multi_agent"),
+                },
+            })
+        except Exception as exc:
+            agency_review = {"status": "unavailable", "recommendation": "wait",
+                             "reason": str(exc)[:180]}
     return {
         "as_of": now_iso(), "interval": "1h", "candidates": candidates,
-        "best": best, "selection": selection,
+        "best": best, "selection": selection, "agency_review": agency_review,
         "ai_status": worker, "failures": failures,
-        "notice": "Ollama ranks only risk-approved setups; Kronos is supporting research only. Paper trading only."
+        "notice": "Ollama ranks only risk-approved setups; Agency prompt specialists provide research-only review; Kronos is supporting research only. Paper trading only."
     }
 
 
