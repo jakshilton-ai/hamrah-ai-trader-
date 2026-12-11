@@ -56,6 +56,25 @@
  </div>
  <div id="chartMeta" class="empty">نمودار با کندل‌های واقعی Kraken رسم می‌شود؛ خط میانگین متحرک ۲۰ کندلی نیز نمایش داده خواهد شد.</div>
 </section>
+<section class="card" id="multiMarketPanel" style="margin-top:12px">
+ <div class="row"><strong>مرکز چندنموداری بازارها</strong><span id="multiMarketState" class="green">آماده پایش</span></div>
+ <div class="muted" style="font-size:11px;margin:5px 0 12px">قیمت‌ها هر ۵ ثانیه و نمودارها هر ۱۵ ثانیه برای کریپتو و هر ۶۰ ثانیه برای فلزات و فارکس تازه‌سازی می‌شوند؛ محدودیت منبع داده رعایت می‌شود.</div>
+ <div id="multiMarketQuotes" class="markets"></div>
+ <h4 class="section-title">ارزهای دیجیتال</h4><div id="cryptoCharts" class="multi-chart-grid"></div>
+ <h4 class="section-title">فلزات گران‌بها</h4><div id="metalCharts" class="multi-chart-grid"></div>
+ <h4 class="section-title">جفت‌ارزهای فارکس</h4><div id="forexCharts" class="multi-chart-grid"></div>
+ <small class="muted">منابع: Kraken برای کریپتو، Gold-API برای قیمت فلزات، Yahoo Finance برای کندل فلزات و فارکس، ExchangeRate-API برای نرخ‌های مرجع فارکس. این داده‌ها برای پژوهش‌اند و ممکن است تأخیر داشته باشند.</small>
+</section>
+<style>
+.multi-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.multi-chart-card{background:#091625;border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
+.multi-chart-card canvas{display:block;width:100%;height:160px}
+.multi-chart-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px}
+.multi-chart-head select{width:auto;max-width:115px;padding:5px;margin:4px 0;font-size:11px}
+.multi-chart-price{font-size:12px;color:var(--green);margin:3px 0}
+.multi-chart-meta{font-size:10px;color:var(--muted);min-height:18px}
+@media(max-width:650px){.multi-chart-grid{grid-template-columns:1fr}}
+</style>
 <section class="card" id="aiPanel" style="margin-top:12px">
  <div class="card" style="margin-bottom:12px;border-color:#32d49a">
   <div class="row"><strong>هوش مصنوعی روی همین گوشی</strong><button class="secondary" id="checkPhoneAI">بررسی موتور محلی</button></div>
@@ -386,6 +405,58 @@ if(apiInput.value)loadChart();
 window.addEventListener('resize',()=>{if(window.__hamrahCandles)drawCandles(window.__hamrahCandles)});
 const originalDrawCandles=drawCandles;
 drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
+
+/* Multi-market dashboard: throttled polling, no fabricated candles. */
+(function(){
+ const $=id=>document.getElementById(id);
+ const groups={
+  crypto:[['BTCUSD','BTC/USD'],['ETHUSD','ETH/USD'],['SOLUSD','SOL/USD'],['XRPUSD','XRP/USD'],['DOGEUSD','DOGE/USD'],['LTCUSD','LTC/USD']],
+  metals:[['XAUUSD','طلا · XAU/USD'],['XAGUSD','نقره · XAG/USD']],
+  forex:[['EURUSD','EUR/USD'],['GBPUSD','GBP/USD'],['USDJPY','USD/JPY'],['AUDUSD','AUD/USD']]
+ };
+ const intervals={crypto:['1m','5m','15m','1h','4h'],other:['1h','1d']};
+ const labels={'1m':'۱ دقیقه','5m':'۵ دقیقه','15m':'۱۵ دقیقه','1h':'۱ ساعت','4h':'۴ ساعت','1d':'روزانه'};
+ const all=Object.entries(groups).flatMap(([g,items])=>items.map(([s,n])=>({group:g,symbol:s,name:n})));
+ const safeId=s=>'mm_'+s;
+ all.forEach(item=>{
+  const host=$(item.group==='crypto'?'cryptoCharts':item.group==='metals'?'metalCharts':'forexCharts');
+  const opts=(item.group==='crypto'?intervals.crypto:intervals.other).map(v=>'<option value="'+v+'" '+(v===(item.group==='crypto'?'1m':'1h')?'selected':'')+'>'+labels[v]+'</option>').join('');
+  const card=document.createElement('div');card.className='multi-chart-card';card.id=safeId(item.symbol)+'_card';
+  card.innerHTML='<div class="multi-chart-head"><b>'+item.name+'</b><select aria-label="بازه زمانی">'+opts+'</select></div><div class="multi-chart-price" id="'+safeId(item.symbol)+'_price">در انتظار قیمت…</div><canvas id="'+safeId(item.symbol)+'_canvas" height="160"></canvas><div class="multi-chart-meta" id="'+safeId(item.symbol)+'_meta">در انتظار کندل…</div>';
+  host.appendChild(card);
+ });
+ function draw(id,candles){
+  const canvas=$(safeId(id)+'_canvas'),ctx=canvas.getContext('2d'),ratio=Math.max(1,devicePixelRatio||1),w=Math.max(260,canvas.clientWidth),h=160;
+  canvas.width=w*ratio;canvas.height=h*ratio;ctx.setTransform(ratio,0,0,ratio,0,0);ctx.clearRect(0,0,w,h);
+  const pad={l:5,r:48,t:8,b:15},pw=w-pad.l-pad.r,ph=h-pad.t-pad.b;
+  const vals=candles.flatMap(c=>[Number(c.high),Number(c.low)]),lo=Math.min(...vals),hi=Math.max(...vals),span=hi-lo||1;
+  const y=v=>pad.t+(hi-v)/span*ph,step=pw/candles.length,cw=Math.max(1.5,step*.55);
+  ctx.strokeStyle='#24364e';ctx.fillStyle='#91a4bd';ctx.font='9px Tahoma';
+  for(let i=0;i<3;i++){const yy=pad.t+i*ph/2;ctx.beginPath();ctx.moveTo(pad.l,yy);ctx.lineTo(w-pad.r,yy);ctx.stroke();ctx.fillText((hi-i*span/2).toPrecision(5),w-pad.r+3,yy+3)}
+  candles.forEach((c,i)=>{const x=pad.l+(i+.5)*step,up=Number(c.close)>=Number(c.open),color=up?'#32d49a':'#ff6b78';ctx.strokeStyle=color;ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(x,y(Number(c.high)));ctx.lineTo(x,y(Number(c.low)));ctx.stroke();const top=Math.min(y(Number(c.open)),y(Number(c.close))),bh=Math.max(1,Math.abs(y(Number(c.open))-y(Number(c.close))));ctx.fillRect(x-cw/2,top,cw,bh)});
+ }
+ async function loadOne(item){
+  const card=$(safeId(item.symbol)+'_card'),interval=card.querySelector('select').value,meta=$(safeId(item.symbol)+'_meta');
+  try{
+   const r=await fetch(apiBase()+'/api/markets/klines?symbol='+item.symbol+'&interval='+interval+'&limit=80',{cache:'no-store'});
+   const d=await r.json();if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);
+   if(!Array.isArray(d.candles)||!d.candles.length)throw new Error('داده کندل موجود نیست');
+   draw(item.symbol,d.candles);meta.textContent=(d.source||'منبع نامشخص')+' · '+d.count+' کندل · '+new Date(d.candles[d.candles.length-1].timestamp).toLocaleTimeString('fa-IR');
+  }catch(e){meta.textContent='داده در دسترس نیست: '+String(e.message||e)}
+ }
+ async function loadQuotes(){
+  try{
+   const r=await fetch(apiBase()+'/api/markets',{cache:'no-store'});const d=await r.json();if(!r.ok)throw new Error('HTTP '+r.status);
+   const items=d.items||[];
+   all.forEach(x=>{const found=items.find(q=>q.symbol.replace('/','')===x.symbol);const el=$(safeId(x.symbol)+'_price');if(found&&found.price!=null){el.textContent=Number(found.price).toLocaleString('en-US',{maximumFractionDigits:6})+' '+(found.quote||'');el.title=found.source||''}else if(found)el.textContent='قیمت در دسترس نیست';});
+   $('multiMarketState').textContent='قیمت‌ها به‌روزرسانی شد · '+new Date().toLocaleTimeString('fa-IR');
+  }catch(e){$('multiMarketState').textContent='خطا در دریافت قیمت‌ها: '+String(e.message||e)}
+ }
+ all.forEach(item=>$(safeId(item.symbol)+'_card').querySelector('select').addEventListener('change',()=>loadOne(item)));
+ async function loadCharts(){for(const item of all){await loadOne(item);if(item.group==='crypto')await new Promise(resolve=>setTimeout(resolve,350));}}
+ loadQuotes();loadCharts();setInterval(loadQuotes,5000);setInterval(loadCharts,15000);
+})();
+
 if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
 render();
 </script>
