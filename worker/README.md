@@ -36,7 +36,7 @@ The worker has no trading, wallet, exchange-order or withdrawal endpoints. Krono
 هر دو عامل رکوردها را از مسیر احراز هویت‌شده به API HAMRAH و جدول `market_observations` در Neon PostgreSQL می‌فرستند. داشبورد می‌تواند وضعیت و حافظه اخیر را بخواند. فهرست RSS و معامله‌گران از متغیرهای محیطی قابل تنظیم است.
 
 برای فعال‌سازی:
-1. `worker/.env.example` را به `.env` کپی کن و همان `HAMRAH_WORKER_TOKEN` امنی را که در Render به‌عنوان `AI_WORKER_TOKEN` و `AI_WORKER_TOKEN`/توکن Worker تنظیم شده استفاده کن؛ مقدار واقعی را هرگز commit نکن.
+1. `worker/.env.example` را به `.env` کپی کن و یک راز طولانی برای `HAMRAH_WORKER_TOKEN` بساز و همان مقدار را در Render به‌عنوان `AI_WORKER_TOKEN` قرار بده؛ `AI_DASHBOARD_TOKEN` باید راز جداگانه‌ای باشد. مقدار واقعی را هرگز commit نکن.
 2. `HAMRAH_API_BASE_URL` را روی نشانی واقعی Render بگذار.
 3. `HAMRAH_WATCHERS_ENABLED=true` را نگه دار و Worker را با `start_windows.ps1` اجرا کن.
 4. برای خبرهای اختصاصی، URL فیدهای RSS عمومی و معتبر را در `TRADER_ACTIVITY_RSS_URLS` وارد کن.
