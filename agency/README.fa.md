@@ -39,3 +39,21 @@ HAMRAH در حالت پژوهش و paper trading باقی می‌ماند. هی�
 ## منبع upstream
 - [Agency Agents](https://github.com/msitarzewski/agency-agents)
 - نقش‌های مرجع: Agents Orchestrator، Multi-Agent Systems Architect، Investment Researcher، Financial Analyst، Data Engineer، AI Engineer، Security Architect، Model QA Specialist و Reality Checker.
+
+
+## کتابخانه کامل upstream
+مخزن کامل Agency Agents به‌صورت Git submodule در مسیر `agency/upstream` متصل شده است تا همه فایل‌های upstream بدون کپی‌کردن و ایجاد نسخه‌های ناسازگار در دسترس باشند. در snapshot بررسی‌شده، ۲۸۳ فایل Markdown تخصصی در ۱۸ شاخه تخصصی وجود داشت. این عدد تعداد فایل‌های نقش‌محور در شاخه‌های تخصصی است، نه تعداد مدل‌های مستقل یا عامل‌های در حال اجرا.
+
+برای دریافت محتوای submodule پس از clone:
+```bash
+git submodule update --init --recursive
+```
+
+برای به‌روزرسانی نسخه upstream:
+```bash
+git submodule update --remote --merge agency/upstream
+```
+
+نسخه upstream در حال حاضر روی commit ثابت `dca2ec4dfad654e7e0b355786aa79566ecdeb7d1` قفل شده است تا تغییرات ناخواسته وارد پروژه نشوند. مجوز MIT upstream در `agency/UPSTREAM-LICENSE-MIT.txt` نگهداری شده است.
+
+**مهم:** اتصال submodule یعنی کل کتابخانه به مخزن پروژه پیوند خورده و هنگام clone با دستور بالا دریافت می‌شود؛ به معنی اجرای خودکار ۲۸۳ ایجنت نیست. نقش‌ها باید بر اساس مأموریت، ابزارهای مجاز و سیاست‌های HAMRAH انتخاب و سپس از طریق runtime adapter اجرا شوند. همه عامل‌ها همچنان بدون مجوز معامله زنده، دسترسی کیف پول یا امکان تغییر موتور ریسک هستند.
