@@ -127,7 +127,7 @@
  </div>
  <div class="card" style="margin-bottom:14px;border-color:#69a9ff">
   <strong>انتخاب هوشمند بازار و معاملات خودکار آزمایشی</strong>
-  <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را در بازه یک‌ساعته بررسی می‌کند؛ اگر فرصت معتبر پیدا شود، فقط یک معامله مجازی با حد ضرر و هدف سود ثبت می‌کند. تا وقتی این حالت را شروع نکنی، معامله‌ای خودکار باز نمی‌شود.</p>
+  <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را بررسی می‌کند؛ در صورت اتصال Ollama، هوش مصنوعی فقط از میان فرصت‌های تأییدشده توسط هشت عامل و موتور ریسک بهترین گزینه را انتخاب می‌کند. Kronos در صورت اتصال، پیش‌بینی کندلی کمکی می‌دهد. فقط یک معامله مجازی باز می‌شود.</p>
   <div class="row">
    <button id="startAutoPaper">شروع انتخاب و معامله خودکار</button>
    <button id="stopAutoPaper" class="secondary" disabled>توقف خودکار</button>
@@ -440,8 +440,11 @@ render();
  let timer=null,busy=false;
  const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\/+$/,''));
  function showScan(scan){
-  const rows=(scan&&scan.candidates)||[];
-  ranking.textContent=rows.map(x=>(x.symbol||x.scan_symbol)+' : '+(x.signal||'—')+' / اطمینان '+(x.confidence??'—')+'٪'+(x.tradable?' · آماده بررسی':' · بدون ورود')).join(' | ');
+  const rows=(scan&&scan.candidates)||[],sel=scan&&scan.selection;
+  const details=rows.map(x=>(x.symbol||x.scan_symbol)+' : '+(x.signal||'—')+' / اطمینان '+(x.confidence??'—')+'٪'+(x.tradable?' · مجاز':' · رد شده')+' / Kronos '+((x.kronos&&x.kronos.status)||'—')).join(' | ');
+  const mode=sel&&sel.mode==='ollama_ai'?'انتخاب هوش مصنوعی '+(sel.model||'Ollama'):sel&&sel.mode==='rules_fallback'?'رتبه‌بندی جایگزین قاعده‌محور':sel&&sel.mode==='no_eligible_candidate'?'هیچ فرصت مجاز نیست':'در انتظار انتخاب';
+  const chosen=sel&&sel.selected_symbol?' · بازار برتر: '+sel.selected_symbol:'';
+  ranking.textContent=mode+chosen+'\\n'+((sel&&sel.summary)||'')+'\\n'+details;
  }
  async function cycle(){
   if(busy)return;busy=true;start.disabled=true;

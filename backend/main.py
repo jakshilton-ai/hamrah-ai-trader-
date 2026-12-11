@@ -27,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
+from market_selector import choose_ai_candidate
 
 APP_VERSION = "0.2.0"
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
@@ -559,25 +560,63 @@ async def monitor_paper_trades():
 
 @app.post("/api/strategy/scan")
 async def scan_strategies():
-    """Compare crypto, gold and forex using the same 1h technical rules."""
+    """Compare four markets; optional Kronos + Ollama rank only risk-approved setups."""
     candidates = []
     failures = []
-    for symbol, market in (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"),
-                           ("XAUUSD", "Gold"), ("EURUSD", "Forex")):
+    symbols = (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"),
+               ("XAUUSD", "Gold"), ("EURUSD", "Forex"))
+    for symbol, market in symbols:
         try:
             item = await analyze_strategy(StrategyRequest(symbol=symbol, interval="1h",
                                                            balance=1.0, max_risk_pct=1.0))
             item["market"] = market
             item["scan_symbol"] = symbol
+            item["kronos"] = {"status": "not_configured"}
             candidates.append(item)
         except Exception as exc:
             failures.append({"symbol": symbol, "error": str(exc.detail if isinstance(exc, HTTPException) else exc)[:180]})
-    tradable = [x for x in candidates if x.get("tradable") and x.get("size", 0) > 0]
-    tradable.sort(key=lambda x: (x.get("confidence", 0),
-                                 x.get("indicators", {}).get("volume_ratio", 0)), reverse=True)
-    return {"as_of": now_iso(), "interval": "1h", "candidates": candidates,
-            "best": tradable[0] if tradable else None, "failures": failures,
-            "notice": "Technical ranking is research only; returns are not guaranteed. Paper trading only."}
+
+    worker = await worker_health()
+    if worker.get("status") == "reachable" and worker.get("kronos") not in ("error", "unavailable"):
+        for item in candidates:
+            try:
+                candles_result = await market_klines(item["scan_symbol"], "1h", 128)
+                forecast = await call_worker("/kronos/forecast", {
+                    "candles": candles_result["candles"], "pred_len": 12,
+                    "interval_minutes": 60, "sample_count": 1
+                })
+                rows = forecast.get("forecast") or []
+                last_close = float(candles_result["candles"][-1]["close"])
+                predicted_close = float(rows[-1]["close"]) if rows else None
+                change_pct = ((predicted_close / last_close) - 1) * 100 if predicted_close and last_close else None
+                item["kronos"] = {
+                    "status": "forecast_ready", "model": forecast.get("model"),
+                    "predicted_change_pct": round(change_pct, 4) if change_pct is not None else None,
+                    "direction": "up" if change_pct is not None and change_pct > 0 else
+                                 "down" if change_pct is not None and change_pct < 0 else "flat",
+                    "notice": "پیش‌بینی پژوهشی؛ به‌تنهایی سیگنال ورود نیست."
+                }
+            except Exception as exc:
+                item["kronos"] = {"status": "unavailable", "message": str(exc.detail if isinstance(exc, HTTPException) else exc)[:160]}
+
+    eligible = [x for x in candidates if x.get("tradable") and x.get("size", 0) > 0
+                and (x.get("multi_agent") or {}).get("approved") is True]
+    ai_result = {}
+    if eligible and worker.get("status") == "reachable" and worker.get("ollama") == "connected":
+        try:
+            ai_result = await call_worker("/market/select", {"candidates": candidates})
+        except Exception as exc:
+            ai_result = {"mode": "unavailable", "message": str(exc.detail if isinstance(exc, HTTPException) else exc)[:180]}
+    best, selection = choose_ai_candidate(candidates, ai_result)
+    if not eligible:
+        selection["mode"] = "no_eligible_candidate"
+        selection["summary"] = "هیچ بازاری از اجماع هشت عامل و دروازه ریسک عبور نکرد."
+    return {
+        "as_of": now_iso(), "interval": "1h", "candidates": candidates,
+        "best": best, "selection": selection,
+        "ai_status": worker, "failures": failures,
+        "notice": "Ollama ranks only risk-approved setups; Kronos is supporting research only. Paper trading only."
+    }
 
 
 @app.post("/api/paper/auto-cycle")
@@ -604,10 +643,14 @@ async def paper_auto_cycle():
         except Exception:
             pass
     scan = await scan_strategies()
+    selection = scan.get("selection") or {}
+    if selection.get("mode") != "ollama_ai":
+        return {"action": "ai_selection_required", "scan": scan, "monitor": monitor,
+                "message": "No automatic paper entry: connected Ollama must select a risk-approved market; AI abstention or fallback never opens a trade."}
     best = scan.get("best")
     if not best:
         return {"action": "wait", "scan": scan, "monitor": monitor,
-                "message": "No valid entry setup was found in available markets."}
+                "message": "Ollama abstained or no risk-approved setup was found."}
     payload = PaperTradeRequest(
         market=best["market"], symbol=best["symbol"], side=best["side"],
         balance=1.0, entry=best["entry_reference"], stop_loss=best["stop_loss"],
