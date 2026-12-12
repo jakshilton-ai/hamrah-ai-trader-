@@ -366,10 +366,15 @@ async def markets():
 @app.get("/api/markets/klines")
 async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
     allowed_symbols = KRAKEN_PAIRS
-    yahoo_symbols = {"XAUUSD": "XAUUSD=X", "XAGUSD": "XAGUSD=X", "EURUSD": "EURUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
+    yahoo_symbols = {"XAGUSD": "XAGUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
+    biquote_symbols = {"XAUUSD", "EURUSD"}
     kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
-    if symbol not in {**allowed_symbols, **yahoo_symbols} or interval not in kraken_intervals or not 32 <= limit <= 512:
-        raise HTTPException(422, "Unsupported symbol/interval or candle count (32–512).")
+
+    if symbol not in {**allowed_symbols, **yahoo_symbols} and symbol not in biquote_symbols:
+        raise HTTPException(422, "Unsupported market symbol.")
+    if interval not in kraken_intervals or not 32 <= limit <= 512:
+        raise HTTPException(422, "Unsupported interval or candle count (32?512).")
+
     try:
         async with httpx.AsyncClient(timeout=12.0, follow_redirects=True,
                                      headers={"User-Agent": "Mozilla/5.0 HAMRAHResearch/1.0"}) as client:
@@ -387,6 +392,42 @@ async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: in
                             "open": float(row[1]), "high": float(row[2]), "low": float(row[3]),
                             "close": float(row[4]), "volume": float(row[6])} for row in raw]
                 source = "Kraken public OHLC"
+                volume_type = "exchange_volume"
+
+            elif symbol in biquote_symbols:
+                if interval not in ("1h", "1d"):
+                    raise ValueError("Biquote metals/forex candles support 1h and 1d only.")
+
+                response = await client.get(
+                    f"https://biquote.io/api/{symbol}/ohlc",
+                    params={"interval": interval, "limit": min(limit, 168)})
+                response.raise_for_status()
+                payload = response.json()
+
+                if payload.get("symbol") != symbol or not isinstance(payload.get("bars"), list):
+                    raise ValueError("Biquote returned an invalid candle response.")
+
+                candles = []
+                for bar in payload["bars"]:
+                    if bar.get("isOpen", False):
+                        continue
+                    values = [bar.get(key) for key in ("open", "high", "low", "close")]
+                    if not bar.get("openTime") or any(value is None for value in values):
+                        continue
+                    candles.append({
+                        "timestamp": bar["openTime"],
+                        "open": float(bar["open"]),
+                        "high": float(bar["high"]),
+                        "low": float(bar["low"]),
+                        "close": float(bar["close"]),
+                        "volume": float(bar.get("tickVolume") or 0)
+                    })
+
+                candles.sort(key=lambda candle: candle["timestamp"])
+                candles = candles[-limit:]
+                source = "Biquote MT5 feed"
+                volume_type = "tick_volume"
+
             else:
                 if interval not in ("1h", "1d"):
                     raise ValueError("Metals/Forex candles support 1h and 1d only.")
@@ -413,14 +454,15 @@ async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: in
                                     "close": float(vals[3]), "volume": float(volumes[i] or 0)})
                 candles = candles[-limit:]
                 source = "Yahoo Finance chart data"
+                volume_type = "reported_volume"
+
         if len(candles) < 60:
-            raise ValueError(f"Only {len(candles)} valid candles; at least 60 are required.")
+            raise ValueError(f"Only {len(candles)} valid closed candles; at least 60 are required.")
+
         return {"symbol": symbol, "interval": interval, "candles": candles,
-                "source": source, "count": len(candles)}
+                "source": source, "volume_type": volume_type, "count": len(candles)}
     except Exception as exc:
         raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
-
-
 @app.get("/api/risk/config")
 def risk_config():
     return {"max_risk_pct": MAX_RISK_PCT, "live_trading": False,
