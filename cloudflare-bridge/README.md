@@ -6,10 +6,11 @@ This directory deploys only the existing `hamrah-worker-bridge` Worker. It does 
 
 Render calls the public Worker over HTTPS using the existing `AI_WORKER_TOKEN` as a Bearer token. The Worker validates that token and forwards only four allowlisted operations through a SQLite-backed Durable Object. The Windows laptop initiates an outbound WSS connection to `/connect`; the relay then calls the local FastAPI worker at `127.0.0.1:8787`. No inbound laptop port or router port-forward is required.
 
-The same secret value must be used as:
-- Render `AI_WORKER_TOKEN`
-- Windows `HAMRAH_WORKER_TOKEN` (already used by the local FastAPI worker)
-- Cloudflare Worker secret `HAMRAH_WORKER_TOKEN`
+Use two separate credentials:
+- `HAMRAH_BRIDGE_AUTH_TOKEN`: must match the existing Render `AI_WORKER_TOKEN`. Store it as a Cloudflare Worker secret with the same name, and in the laptop's `worker/.env`.
+- `HAMRAH_WORKER_TOKEN`: keep the existing local Windows worker token unchanged. The relay uses it only when calling `127.0.0.1:8787`.
+
+Do not assume these two values are the same. Never put either secret in source code, a commit, a URL, or a chat message.
 
 Never put the secret in source code, a commit, a URL, or a chat message.
 
@@ -28,7 +29,7 @@ GitHub Actions workflow `.github/workflows/cloudflare-bridge.yml` deploys this d
 
 The Cloudflare API token should be scoped to this existing Worker with the Workers **Editor** role (or the Cloudflare-provided **Edit Cloudflare Workers** template, restricted to the correct account). No zone route permission is needed because this deployment uses the existing workers.dev hostname.
 
-After first deployment, set the Worker runtime secret `HAMRAH_WORKER_TOKEN` in Cloudflare to the same value as the existing Render/Windows worker token. Do not paste it into GitHub issues, commits, or chat.
+After first deployment, set the Cloudflare Worker runtime secret `HAMRAH_BRIDGE_AUTH_TOKEN` to the same value already configured as Render `AI_WORKER_TOKEN`. This is separate from the Windows `HAMRAH_WORKER_TOKEN`. Do not paste either value into GitHub issues, commits, or chat.
 
 ## Windows relay
 
