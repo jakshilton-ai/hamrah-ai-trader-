@@ -28,10 +28,17 @@ jobs:
         run: node --check src/index.js
 
       - name: Deploy Worker and Durable Object
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: "52b198c3498d1aecdf1a40bb8d15bcf9"
-          workingDirectory: cloudflare-bridge
-          wranglerVersion: "4"
-          command: deploy
+        working-directory: cloudflare-bridge
+        env:
+          CF_API_TOKEN_RAW: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: "52b198c3498d1aecdf1a40bb8d15bcf9"
+        run: |
+          TOKEN="$(printf '%s' "$CF_API_TOKEN_RAW" | tr -d '\r\n')"
+          if [ -z "$TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is empty."
+            exit 1
+          fi
+          echo "::add-mask::$TOKEN"
+          export CLOUDFLARE_API_TOKEN="$TOKEN"
+          npm install --no-save wrangler@4
+          npx wrangler deploy
