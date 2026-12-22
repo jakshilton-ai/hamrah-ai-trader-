@@ -25,6 +25,8 @@ jobs:
           node-version: "22"
       - name: Install pinned Wrangler
         run: npm install --ignore-scripts
+      - name: Validate Python relay syntax
+        run: python -m py_compile ../worker/cloudflare_relay.py
       - name: Validate Worker bundle
         run: npx wrangler deploy --dry-run
         env:
