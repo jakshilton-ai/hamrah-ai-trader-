@@ -102,7 +102,7 @@ export class HamrahBridge extends DurableObject {
         this.pending.delete(id);
         reject(new Error("Local HAMRAH worker timed out"));
       }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, socket: sockets[0] });
     });
 
     try {
@@ -127,7 +127,7 @@ export class HamrahBridge extends DurableObject {
     }
     if (packet.type !== "response" || typeof packet.id !== "string") return;
     const pending = this.pending.get(packet.id);
-    if (!pending) return;
+    if (!pending || pending.socket !== socket) return;
     clearTimeout(pending.timer);
     this.pending.delete(packet.id);
     pending.resolve({
@@ -136,18 +136,19 @@ export class HamrahBridge extends DurableObject {
     });
   }
 
-  async webSocketClose() {
-    for (const [id, pending] of this.pending.entries()) {
-      clearTimeout(pending.timer);
-      pending.reject(new Error("HAMRAH laptop relay disconnected"));
-      this.pending.delete(id);
-    }
+  async webSocketClose(socket) {
+    this.rejectSocketRequests(socket, "HAMRAH laptop relay disconnected");
   }
 
-  async webSocketError() {
+  async webSocketError(socket) {
+    this.rejectSocketRequests(socket, "HAMRAH laptop relay connection error");
+  }
+
+  rejectSocketRequests(socket, message) {
     for (const [id, pending] of this.pending.entries()) {
+      if (pending.socket !== socket) continue;
       clearTimeout(pending.timer);
-      pending.reject(new Error("HAMRAH laptop relay connection error"));
+      pending.reject(new Error(message));
       this.pending.delete(id);
     }
   }
