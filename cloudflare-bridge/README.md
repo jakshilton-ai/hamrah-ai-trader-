@@ -35,13 +35,13 @@ After first deployment, set the Worker runtime secret `HAMRAH_WORKER_TOKEN` in C
 The relay client is in `worker/cloudflare_relay.py`. It uses the existing `worker/.env` values `HAMRAH_WORKER_TOKEN` and `HAMRAH_BRIDGE_URL`, and calls only localhost. Install its pinned dependency with:
 
 ```powershell
-.worker.venvScriptspython.exe -m pip install websockets==14.2
+.\\worker\\.venv\\Scripts\\python.exe -m pip install websockets==14.2
 ```
 
 Run the relay separately only after the Cloudflare Worker has been deployed and its runtime secret has been set:
 
 ```powershell
-.worker.venvScriptspython.exe .workercloudflare_relay.py
+.\\worker\\.venv\\Scripts\\python.exe .\\worker\\cloudflare_relay.py
 ```
 
 Keep the existing FastAPI worker running. The relay reconnects automatically after transient network failures.
