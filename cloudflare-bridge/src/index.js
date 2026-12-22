@@ -17,7 +17,7 @@ export default {
     if (url.pathname === "/" && request.method === "GET") {
       return Response.json({ service: "HAMRAH Cloudflare Bridge", status: "ready", live_trading: false });
     }
-    if (!authorized(request, env.HAMRAH_WORKER_TOKEN)) {
+    if (!authorized(request, env.HAMRAH_BRIDGE_AUTH_TOKEN)) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
 
