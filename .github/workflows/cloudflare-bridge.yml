@@ -6,6 +6,7 @@ on:
       - infra/cloudflare-bridge
     paths:
       - "cloudflare-bridge/**"
+      - "worker/relay_client.py"
       - ".github/workflows/cloudflare-bridge.yml"
 
 permissions:
@@ -26,6 +27,9 @@ jobs:
       - name: Validate Worker syntax
         working-directory: cloudflare-bridge
         run: node --check src/index.js
+
+      - name: Validate Windows relay client syntax
+        run: python -m py_compile worker/relay_client.py
 
       - name: Deploy Worker and Durable Object
         working-directory: cloudflare-bridge
