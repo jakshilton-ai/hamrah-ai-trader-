@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import random
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,8 +14,27 @@ from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
 LOG = logging.getLogger("hamrah.cloudflare_relay")
+
+
+def load_worker_env() -> None:
+    """Load worker/.env without printing secrets; process environment wins."""
+    env_path = Path(__file__).resolve().parent / ".env"
+    if not env_path.is_file():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8-sig").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key, value = key.strip(), value.strip()
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+load_worker_env()
 BRIDGE_URL = os.getenv("HAMRAH_BRIDGE_URL", "https://hamrah-worker-bridge.jakshilton.workers.dev").rstrip("/")
-TOKEN = os.getenv("HAMRAH_WORKER_TOKEN", "")
+LOCAL_TOKEN = os.getenv("HAMRAH_WORKER_TOKEN", "")
+BRIDGE_TOKEN = os.getenv("HAMRAH_BRIDGE_AUTH_TOKEN", "")
 LOCAL_URL = os.getenv("HAMRAH_LOCAL_WORKER_URL", "http://127.0.0.1:8787").rstrip("/")
 ALLOWED = {
     "/health": "GET",
@@ -48,7 +68,7 @@ async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws) -
         response = await client.request(
             method, LOCAL_URL + path,
             json=packet.get("payload") if method == "POST" else None,
-            headers={"Authorization": f"Bearer {TOKEN}"},
+            headers={"Authorization": f"Bearer {LOCAL_TOKEN}"},
         )
         try:
             body = response.json()
@@ -65,7 +85,7 @@ async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws) -
 
 
 async def run_connection() -> None:
-    headers = {"Authorization": f"Bearer {TOKEN}"}
+    headers = {"Authorization": f"Bearer {BRIDGE_TOKEN}"}
     timeout = httpx.Timeout(155.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
         async with connect(
@@ -84,8 +104,10 @@ async def run_connection() -> None:
 
 
 async def main() -> None:
-    if not TOKEN:
+    if not LOCAL_TOKEN:
         raise SystemExit("HAMRAH_WORKER_TOKEN is missing from worker/.env")
+    if not BRIDGE_TOKEN:
+        raise SystemExit("HAMRAH_BRIDGE_AUTH_TOKEN is missing from worker/.env")
     delay = 3
     while True:
         try:
