@@ -11,7 +11,6 @@ from typing import Any
 
 import httpx
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed
 
 LOG = logging.getLogger("hamrah.cloudflare_relay")
 
@@ -94,11 +93,14 @@ async def run_connection() -> None:
             max_size=16 * 1024 * 1024,
         ) as ws:
             LOG.info("Connected to HAMRAH Cloudflare bridge")
+            active: set[asyncio.Task] = set()
             async for raw in ws:
                 try:
                     packet = json.loads(raw)
                     if isinstance(packet, dict):
-                        await handle_packet(packet, client, ws)
+                        task = asyncio.create_task(handle_packet(packet, client, ws))
+                        active.add(task)
+                        task.add_done_callback(active.discard)
                 except (json.JSONDecodeError, TypeError):
                     LOG.warning("Ignored malformed bridge packet")
 
