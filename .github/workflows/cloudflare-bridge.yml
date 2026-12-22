@@ -1,0 +1,37 @@
+name: Deploy HAMRAH Cloudflare bridge
+
+on:
+  push:
+    branches:
+      - infra/cloudflare-bridge
+    paths:
+      - "cloudflare-bridge/**"
+      - ".github/workflows/cloudflare-bridge.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hamrah-cloudflare-bridge
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate Worker syntax
+        working-directory: cloudflare-bridge
+        run: node --check src/index.js
+
+      - name: Deploy Worker and Durable Object
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: "52b198c3498d1aecdf1a40bb8d15bcf9"
+          workingDirectory: cloudflare-bridge
+          wranglerVersion: "4"
+          command: deploy
