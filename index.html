@@ -205,12 +205,16 @@ function render(){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
 document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden');if(btn.dataset.tab==='history')loadPaperTrades()}));
+function hamrahHeaders(extra={}) {
+ const token=sessionStorage.getItem('hamrah_ai_dashboard_token_v1')||(($('aiToken')&&$('aiToken').value)||'').trim();
+ return {...extra,'X-Hamrah-Token':token};
+}
 async function loadPaperTrades(){
  const base=apiBase()||DEFAULT_API_BASE;
  const status=$('historyStatus');
  if(status)status.textContent='در حال دریافت تاریخچه از سرور…';
  try{
-  const r=await fetch(base+'/api/paper/trades?ts='+Date.now(),{cache:'no-store'});
+  const r=await fetch(base+'/api/paper/trades?ts='+Date.now(),{cache:'no-store',headers:hamrahHeaders()});
   const d=await r.json();
   if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'HTTP '+r.status);
   if(!Array.isArray(d.items))throw new Error('پاسخ سرور فاقد فهرست معاملات است');
@@ -228,7 +232,7 @@ async function monitorPaperTrades(){
  const base=apiBase(),panel=$('paperMonitorStatus');
  if(!base||document.hidden)return;
  try{
-  const r=await fetch(base+'/api/paper/monitor',{method:'POST',cache:'no-store'});
+  const r=await fetch(base+'/api/paper/monitor',{method:'POST',cache:'no-store',headers:hamrahHeaders()});
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
   const closed=Array.isArray(d.closed)?d.closed:[];
@@ -244,10 +248,10 @@ async function monitorPaperTrades(){
 setInterval(monitorPaperTrades,30000);
 monitorPaperTrades();
 async function closePaperTrade(id,exitPrice){
- const base=apiBase();const r=await fetch(base+'/api/paper/trades/'+encodeURIComponent(id)+'/close',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({exit_price:exitPrice})});
+ const base=apiBase();const r=await fetch(base+'/api/paper/trades/'+encodeURIComponent(id)+'/close',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:JSON.stringify({exit_price:exitPrice})});
  const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));await loadPaperTrades();return d;
 }
-$('trades').addEventListener('click',async ev=>{const cancel=ev.target.closest('[data-cancel]');if(cancel){if(!confirm('این معامله مجازی لغو شود؟ قیمت خروج و سود/زیان ساختگی ثبت نمی‌شود.'))return;cancel.disabled=true;try{const base=apiBase();const r=await fetch(base+'/api/paper/trades/'+encodeURIComponent(cancel.dataset.cancel)+'/cancel',{method:'POST'});const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));$('tradeMessage').textContent='معامله آزمایشی لغو شد و از پایش خارج شد.';await loadPaperTrades();await monitorPaperTrades()}catch(e){alert('لغو معامله ناموفق بود: '+String(e.message||e));cancel.disabled=false}return}const b=ev.target.closest('[data-close]');if(!b)return;const value=prompt('قیمت خروج معامله را وارد کن:');if(value===null)return;const price=Number(value);if(!(price>0)){alert('قیمت خروج معتبر نیست.');return}b.disabled=true;try{await closePaperTrade(b.dataset.close,price);$('tradeMessage').textContent='معامله در سرور بسته و نتیجه آن ثبت شد.'}catch(e){alert('بستن معامله ناموفق بود: '+String(e.message||e));b.disabled=false}});
+$('trades').addEventListener('click',async ev=>{const cancel=ev.target.closest('[data-cancel]');if(cancel){if(!confirm('این معامله مجازی لغو شود؟ قیمت خروج و سود/زیان ساختگی ثبت نمی‌شود.'))return;cancel.disabled=true;try{const base=apiBase();const r=await fetch(base+'/api/paper/trades/'+encodeURIComponent(cancel.dataset.cancel)+'/cancel',{method:'POST',headers:hamrahHeaders()});const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:JSON.stringify(d.detail||d));$('tradeMessage').textContent='معامله آزمایشی لغو شد و از پایش خارج شد.';await loadPaperTrades();await monitorPaperTrades()}catch(e){alert('لغو معامله ناموفق بود: '+String(e.message||e));cancel.disabled=false}return}const b=ev.target.closest('[data-close]');if(!b)return;const value=prompt('قیمت خروج معامله را وارد کن:');if(value===null)return;const price=Number(value);if(!(price>0)){alert('قیمت خروج معتبر نیست.');return}b.disabled=true;try{await closePaperTrade(b.dataset.close,price);$('tradeMessage').textContent='معامله در سرور بسته و نتیجه آن ثبت شد.'}catch(e){alert('بستن معامله ناموفق بود: '+String(e.message||e));b.disabled=false}});
 $('export').addEventListener('click',()=>{const rows=[['id','market','symbol','side','entry','stop_loss','exit_price','size','status','pnl','created_at'],...trades.map(t=>[t.id,t.market,t.symbol,t.side,t.entry,t.stop_loss,t.exit_price,t.size,t.status,t.pnl,t.created_at])];const csv='\ufeff'+rows.map(r=>r.join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='hamrah-trades.csv';a.click();URL.revokeObjectURL(a.href)});
 
 const API_KEY='hamrah_api_base_v1';
@@ -342,7 +346,7 @@ async function checkAI(){
  const base=apiBase(); if(!base){$('aiStatus').textContent='ابتدا نشانی API را در بخش اتصال بازار ذخیره کن.';return}
  $('aiStatus').textContent='در حال بررسی سرور و موتورهای محلی…';
  try{
-  const r=await fetch(base+'/api/ai/status',{cache:'no-store'});const d=await r.json();
+  const r=await fetch(base+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});const d=await r.json();
   $('aiStatus').textContent='وضعیت سرور: '+(d.status||'نامشخص')+' | Ollama: '+(d.ollama||'نامشخص')+' | Kronos: '+(d.kronos||'نامشخص')+' | مدل زبانی: '+(d.ollama_model||'—')+' | مدل کندلی: '+(d.kronos_model||'—')+(d.message?' | '+d.message:'');
  }catch(e){$('aiStatus').textContent='خطا در بررسی موتورهای هوش مصنوعی: '+String(e.message||e)}
 }
@@ -471,6 +475,21 @@ render();
  analyze.type='button'; analyze.disabled=false; analyze.removeAttribute('disabled');
  analyze.style.opacity='1'; analyze.style.pointerEvents='auto';
  const errText=x=>typeof x==='string'?x:(x&&x.message)||JSON.stringify(x||'خطای نامشخص');
+ window.hamrahSetProposal=function(d){
+  if(!d||!d.tradable)return false;
+  proposal=d;
+  $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';
+  $('symbol').value=d.symbol;
+  $('entry').value=d.entry_reference;
+  $('stopLoss').value=d.stop_loss;
+  $('takeProfit').value=d.take_profit;
+  $('size').value=d.size;
+  $('side').value=d.side;
+  result.textContent='\u067e\u06cc\u0634\u0646\u0647\u0627\u062f \u0645\u0639\u0627\u0645\u0644\u0647 \u0622\u0645\u0627\u062f\u0647 \u0634\u062f: '+d.symbol+' | '+d.side+' | \u0648\u0631\u0648\u062f '+d.entry_reference+' | \u062d\u062f \u0636\u0631\u0631 '+d.stop_loss+' | \u0647\u062f\u0641 '+d.take_profit+' | \u062d\u062c\u0645 '+d.size+'\n\u0628\u0631\u0627\u06cc \u0628\u0627\u0632 \u06a9\u0631\u062f\u0646 \u0645\u0639\u0627\u0645\u0644\u0647\u060c \u062a\u0623\u06cc\u06cc\u062f \u0645\u0627\u0644\u06a9 \u0644\u0627\u0632\u0645 \u0627\u0633\u062a.';
+  approve.classList.remove('hidden');
+  approve.disabled=false;
+  return true;
+ };
  analyze.addEventListener('click',async function(){
   analyze.disabled=true; approve.classList.add('hidden'); proposal=null;
   result.textContent='در حال اتصال به سرور و تحلیل داده زنده…';
@@ -478,7 +497,12 @@ render();
    const base=api(),health=await fetch(base+'/api/health',{cache:'no-store'});
    if(!health.ok)throw new Error('سرور پاسخ نداد: HTTP '+health.status);
    const h=await health.json();if(h.live_trading!==false)throw new Error('حالت ایمن معاملات مجازی تأیید نشد.');
-   const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:$('strategySymbol').value,interval:$('strategyInterval').value,balance:1,max_risk_pct:1})});
+   const riskResponse=await fetch(base+'/api/risk/config',{cache:'no-store',headers:hamrahHeaders()});
+   const riskConfig=await riskResponse.json();
+   if(!riskResponse.ok)throw new Error(errText(riskConfig.detail||riskConfig));
+   const maxRiskPct=Number(riskConfig.max_risk_pct);
+   if(riskConfig.live_trading!==false||!Number.isFinite(maxRiskPct)||maxRiskPct<=0||maxRiskPct>1)throw new Error('Invalid server risk configuration.');
+   const r=await fetch(base+'/api/strategy/analyze',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:JSON.stringify({symbol:$('strategySymbol').value,interval:$('strategyInterval').value,balance:1,max_risk_pct:maxRiskPct})});
    const d=await r.json();if(!r.ok)throw new Error(errText(d.detail||d));
    proposal=d;
    const ind=d.indicators||{};
@@ -488,8 +512,8 @@ render();
     '\\nدروازه ریسک: '+(ma.risk_gate&&ma.risk_gate.passed?'عبور':'عدم عبور');
    const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+agentLines;
    if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
-   $('tradeMarket').value=d.symbol==='XAUUSD'?'Gold':d.symbol==='EURUSD'?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
-   result.textContent=lines+'\\nحد ضرر: '+d.stop_loss+' · هدف سود: '+d.take_profit+' · حجم: '+d.size+' · ریسک حداکثر: ۰٫۰۱ دلار\\nاکنون دکمه تأیید و ثبت معامله مجازی را بزن.';
+   $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
+   result.textContent=lines+'\\nحد ضرر: '+d.stop_loss+' · هدف سود: '+d.take_profit+' · حجم: '+d.size+' · ریسک برآوردی: '+(d.risk_amount??'-')+'\\nاکنون دکمه تأیید و ثبت معامله مجازی را بزن.';
    approve.classList.remove('hidden');approve.disabled=false;
   }catch(e){result.textContent='تحلیل انجام نشد: '+errText(e)+'\\nنشانی سرور: '+api();}
   finally{analyze.disabled=false;}
@@ -498,8 +522,13 @@ render();
   if(!proposal||!proposal.tradable)return;
   approve.disabled=true;result.textContent='در حال ثبت معامله مجازی…';
   try{
-   const d=proposal,body={market:d.symbol==='XAU/USD'?'Gold':d.symbol==='EUR/USD'?'Forex':'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:1,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
-   const r=await fetch(api()+'/api/paper/trades',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+   const riskResponse=await fetch(api()+'/api/risk/config',{cache:'no-store',headers:hamrahHeaders()});
+   const riskConfig=await riskResponse.json();
+   if(!riskResponse.ok)throw new Error(errText(riskConfig.detail||riskConfig));
+   const maxRiskPct=Number(riskConfig.max_risk_pct);
+   if(riskConfig.live_trading!==false||!Number.isFinite(maxRiskPct)||maxRiskPct<=0||maxRiskPct>1)throw new Error('Invalid server risk configuration.');
+   const d=proposal,body={market:(['XAUUSD','XAU/USD'].includes(d.symbol)?'Gold':['EURUSD','EUR/USD'].includes(d.symbol)?'Forex':'Crypto'),symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:maxRiskPct,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
+   const r=await fetch(api()+'/api/paper/trades',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});
    const out=await r.json();if(!r.ok)throw new Error(errText(out.detail||out));
    result.textContent='معامله آزمایشی با موفقیت ثبت شد. شناسه: '+out.id+' · وضعیت: باز · سفارش واقعی ارسال نشده است.';
    $('tradeMessage').textContent='معامله مجازی ثبت شد.';
@@ -532,13 +561,17 @@ render();
    const h=await fetch(base()+'/api/health',{cache:'no-store'});
    if(!h.ok)throw new Error('سرور پاسخ نداد: HTTP '+h.status);
    const health=await h.json();if(health.live_trading!==false)throw new Error('حالت معاملات واقعی غیرفعال تأیید نشد؛ چرخه متوقف شد.');
-   const r=await fetch(base()+'/api/paper/auto-cycle',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+   const r=await fetch(base()+'/api/paper/auto-cycle',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:'{}'});
    const d=await r.json();if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
    if(d.scan)showScan(d.scan);
-   if(d.selected)showScan({candidates:(d.scan&&d.scan.candidates)||[d.selected]});
-   if(d.action==='opened_paper_trade'){
-    const x=d.selected||{};
-    status.textContent='معامله مجازی خودکار باز شد: '+(x.symbol||'')+' · '+(x.side==='long'?'خرید':'فروش')+' · ورود '+(x.entry_reference??'—')+' · حد ضرر '+(x.stop_loss??'—')+' · هدف '+(x.take_profit??'—')+'. شناسه: '+(d.trade?.id??'—');
+   if(d.selected){
+    showScan({candidates:(d.scan&&d.scan.candidates)||[d.selected]});
+    if(d.action==='awaiting_owner_approval'&&window.hamrahSetProposal){
+     window.hamrahSetProposal(d.selected);
+    }
+   }
+   if(d.action==='awaiting_owner_approval'){
+    status.textContent='\u067e\u06cc\u0634\u0646\u0647\u0627\u062f \u0622\u0645\u0627\u062f\u0647 \u0628\u0631\u0631\u0633\u06cc \u0645\u0627\u0644\u06a9 \u0627\u0633\u062a. \u0628\u062f\u0648\u0646 \u062a\u0623\u06cc\u06cc\u062f \u0635\u0631\u06cc\u062d \u0645\u0627\u0644\u06a9\u060c \u0647\u06cc\u0686 \u0645\u0639\u0627\u0645\u0644\u0647\u200c\u0627\u06cc \u0628\u0627\u0632 \u0646\u0645\u06cc\u200c\u0634\u0648\u062f.';
    }else if(d.action==='manage_existing'){
     status.textContent='معامله مجازی شماره '+d.trade.id+' در حال پایش است؛ تا بسته‌شدن آن معامله دیگری باز نمی‌شود.';
    }else{
@@ -575,7 +608,7 @@ render();
  async function refresh(){
   $('watcherStatus').textContent='در حال بررسی دو عامل و دریافت حافظه از سرور…';
   try{
-   const statusResponse=await fetch(base()+'/api/ai/status',{cache:'no-store'});
+   const statusResponse=await fetch(base()+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});
    const status=statusResponse.ok?await statusResponse.json():{};
    const watchers=status.watchers||{};
    $('watcherStatus').textContent='Worker: '+(status.status||'نامشخص')+

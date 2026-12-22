@@ -51,7 +51,7 @@ def authorize(authorization: str | None) -> None:
 
 
 async def ollama_tags() -> dict:
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx.AsyncClient(timeout=5.0, trust_env=False) as client:
         response = await client.get(f"{OLLAMA_URL}/api/tags")
         response.raise_for_status()
         return response.json()
@@ -132,7 +132,7 @@ async def chat(payload: ChatRequest, authorization: str | None = Header(default=
         {"role": "user", "content": payload.message}
     ], "options": {"temperature": 0.2}}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0), trust_env=False) as client:
             response = await client.post(f"{OLLAMA_URL}/api/chat", json=body)
             response.raise_for_status()
             data = response.json()
@@ -220,7 +220,7 @@ async def market_select(payload: MarketSelectRequest, authorization: str | None 
                          {"role": "user", "content": prompt}],
             "options": {"temperature": 0.1}}
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(90.0, connect=5.0), trust_env=False) as client:
             response = await client.post(f"{OLLAMA_URL}/api/chat", json=body)
             response.raise_for_status()
             raw = response.json().get("message", {}).get("content", "")

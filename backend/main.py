@@ -25,7 +25,7 @@ except ModuleNotFoundError:
     dict_row = None
 from fastapi import FastAPI, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from market_selector import choose_ai_candidate
@@ -38,6 +38,8 @@ USE_POSTGRES = bool(DATABASE_URL)
 if USE_POSTGRES and psycopg is None:
     raise RuntimeError("DATABASE_URL is configured but psycopg is missing. Rebuild with backend/requirements.txt.");
 MAX_RISK_PCT = float(os.getenv("MAX_RISK_PCT", "1.0"))
+if not math.isfinite(MAX_RISK_PCT) or not 0 < MAX_RISK_PCT <= 1.0:
+    raise RuntimeError("MAX_RISK_PCT must be greater than 0 and no more than 1.0.")
 CORS_ORIGINS = [x.strip() for x in os.getenv(
     "CORS_ORIGINS",
     "https://jakshilton-ai.github.io,http://localhost:8000,http://127.0.0.1:8000"
@@ -145,6 +147,17 @@ def init_db() -> None:
         for name, definition in additions:
             if name not in columns:
                 con.execute("ALTER TABLE paper_trades ADD COLUMN " + name + " " + definition)
+        open_count_row = con.execute(
+            "SELECT COUNT(*) AS open_count FROM paper_trades WHERE status = 'OPEN'"
+        ).fetchone()
+        open_count = open_count_row["open_count"]
+        if open_count > 1:
+            raise RuntimeError(
+                f"Cannot enforce one-open-paper-trade rule: found {open_count} "
+                "existing OPEN paper trades. Review legacy trades manually "
+                "before retrying database initialization."
+            )
+        con.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_open_paper_trade ON paper_trades ((1)) WHERE status = 'OPEN'")
 
 @app.on_event("startup")
 def startup() -> None:
@@ -208,12 +221,16 @@ async def market_item(client: httpx.AsyncClient, market: str, symbol: str, gette
                 "error": str(exc)[:180]}
 
 
-class RiskRequest(BaseModel):
+class APIInputModel(BaseModel):
+    model_config = ConfigDict(allow_inf_nan=False)
+
+
+class RiskRequest(APIInputModel):
     balance: float = Field(gt=0)
     entry: float = Field(gt=0)
     stop_loss: float = Field(gt=0)
     size: float = Field(gt=0)
-    max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=5)
+    max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=MAX_RISK_PCT)
 
 
 class PaperTradeRequest(RiskRequest):
@@ -226,16 +243,16 @@ class PaperTradeRequest(RiskRequest):
     max_hold_minutes: int = Field(default=1440, ge=1, le=10080)
 
 
-class CloseTradeRequest(BaseModel):
+class CloseTradeRequest(APIInputModel):
     exit_price: float = Field(gt=0)
     reason: str = Field(default="manual", max_length=80)
 
 
-class StrategyRequest(BaseModel):
+class StrategyRequest(APIInputModel):
     symbol: Literal["BTCUSD", "ETHUSD", "XAUUSD", "EURUSD"] = "BTCUSD"
     interval: Literal["15m", "1h", "4h", "1d"] = "1h"
     balance: float = Field(default=1, gt=0)
-    max_risk_pct: float = Field(default=1.0, gt=0, le=1)
+    max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=MAX_RISK_PCT)
 
 
 def assess_risk(data: RiskRequest) -> dict:
@@ -270,7 +287,7 @@ def health():
             "live_trading": False, "database": "postgresql" if USE_POSTGRES else "sqlite"}
 
 
-class ResearchObservationRequest(BaseModel):
+class ResearchObservationRequest(APIInputModel):
     agent: Literal["market_intelligence", "trader_intelligence"]
     market: str = Field(default="Unknown", max_length=40)
     symbol: str | None = Field(default=None, max_length=24)
@@ -364,7 +381,7 @@ async def markets():
 
 
 @app.get("/api/markets/klines")
-async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: int = 128):
+async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int = 128):
     allowed_symbols = KRAKEN_PAIRS
     yahoo_symbols = {"XAGUSD": "XAGUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
     biquote_symbols = {"XAUUSD", "EURUSD"}
@@ -396,7 +413,7 @@ async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: in
 
             elif symbol in biquote_symbols:
                 if interval not in ("1h", "1d"):
-                    raise ValueError("Biquote metals/forex candles support 1h and 1d only.")
+                    raise HTTPException(422, "Biquote metals/forex candles support 1h and 1d only.")
 
                 response = await client.get(
                     f"https://biquote.io/api/{symbol}/ohlc",
@@ -430,7 +447,7 @@ async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: in
 
             else:
                 if interval not in ("1h", "1d"):
-                    raise ValueError("Metals/Forex candles support 1h and 1d only.")
+                    raise HTTPException(422, "Metals/Forex candles support 1h and 1d only.")
                 ticker = yahoo_symbols[symbol]
                 period = "1mo" if interval == "1h" else "6mo"
                 response = await client.get(
@@ -461,29 +478,35 @@ async def market_klines(symbol: str = "BTCUSDT", interval: str = "1h", limit: in
 
         return {"symbol": symbol, "interval": interval, "candles": candles,
                 "source": source, "volume_type": volume_type, "count": len(candles)}
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
 @app.get("/api/risk/config")
-def risk_config():
+def risk_config(x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     return {"max_risk_pct": MAX_RISK_PCT, "live_trading": False,
             "rules": ["حداکثر ریسک پیش‌فرض هر معامله ۱٪", "حد ضرر الزامی",
                       "معاملات فقط شبیه‌سازی می‌شوند"]}
 
 
 @app.post("/api/risk/check")
-def risk_check(payload: RiskRequest):
+def risk_check(payload: RiskRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     return assess_risk(payload)
 
 
 @app.get("/api/paper/trades")
-def list_paper_trades():
+def list_paper_trades(x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     with db() as con:
         rows = con.execute("SELECT * FROM paper_trades ORDER BY id DESC LIMIT 200").fetchall()
     return {"items": [dict(row) for row in rows]}
 
 
 @app.post("/api/paper/trades")
-def create_paper_trade(payload: PaperTradeRequest):
+def create_paper_trade(payload: PaperTradeRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     risk = assess_risk(payload)
     if not risk["approved"]:
         raise HTTPException(400, detail={"message": risk["message"], "risk": risk})
@@ -496,49 +519,68 @@ def create_paper_trade(payload: PaperTradeRequest):
             raise HTTPException(422, "هدف سود برای Long باید بالاتر از ورود باشد.")
         if payload.side == "short" and payload.take_profit >= payload.entry:
             raise HTTPException(422, "هدف سود برای Short باید پایین‌تر از ورود باشد.")
-    with db() as con:
-        values = (payload.market, payload.symbol.upper(), payload.side, payload.entry,
-                  payload.stop_loss, payload.size, risk["risk_amount"], now_iso(),
-                  payload.take_profit, int(payload.auto_manage), payload.strategy, payload.max_hold_minutes)
-        if USE_POSTGRES:
-            row = con.execute(
-                """INSERT INTO paper_trades
-                (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
-                 take_profit,auto_manage,strategy,max_hold_minutes)
-                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""", values
+    try:
+        with db() as con:
+            opened = con.execute(
+                "SELECT id FROM paper_trades WHERE status='OPEN' LIMIT 1"
             ).fetchone()
-            trade_id = row["id"]
-        else:
-            cur = con.execute(
-                """INSERT INTO paper_trades
-                (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
-                 take_profit,auto_manage,strategy,max_hold_minutes)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", values
-            )
-            trade_id = cur.lastrowid
+            if opened:
+                raise HTTPException(409, detail={
+                    "message": "An open paper trade already exists. Close it before opening another.",
+                    "open_trade_id": opened["id"]
+                })
+            values = (payload.market, payload.symbol.upper(), payload.side, payload.entry,
+                      payload.stop_loss, payload.size, risk["risk_amount"], now_iso(),
+                      payload.take_profit, int(payload.auto_manage), payload.strategy, payload.max_hold_minutes)
+            if USE_POSTGRES:
+                row = con.execute(
+                    """INSERT INTO paper_trades
+                    (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
+                     take_profit,auto_manage,strategy,max_hold_minutes)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id""", values
+                ).fetchone()
+                trade_id = row["id"]
+            else:
+                cur = con.execute(
+                    """INSERT INTO paper_trades
+                    (market,symbol,side,entry,stop_loss,size,risk_amount,created_at,
+                     take_profit,auto_manage,strategy,max_hold_minutes)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""", values
+                )
+                trade_id = cur.lastrowid
+    except Exception as exc:
+        if isinstance(exc, sqlite3.IntegrityError) or getattr(exc, "sqlstate", None) == "23505":
+            raise HTTPException(409, detail={
+                "message": "An open paper trade already exists. Close it before opening another."
+            }) from exc
+        raise
     return {"id": trade_id, "status": "OPEN", "risk": risk,
             "message": "معامله آزمایشی ثبت شد؛ هیچ سفارشی به صرافی یا بروکر ارسال نشد."}
 
 
 @app.post("/api/paper/trades/{trade_id}/cancel")
-def cancel_paper_trade(trade_id: int):
+def cancel_paper_trade(trade_id: int, x_hamrah_token: str | None = Header(default=None)):
     """Cancel an open paper trade without fabricating an exit price or PnL."""
+    authorize_dashboard(x_hamrah_token)
     with db() as con:
         row = con.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "معامله پیدا نشد.")
         if row["status"] != "OPEN":
             raise HTTPException(409, "این معامله قبلاً تعیین تکلیف شده است.")
-        con.execute(
+        updated = con.execute(
             "UPDATE paper_trades SET status='CANCELLED', auto_manage=0, closed_at=?, exit_reason=? WHERE id=? AND status='OPEN'",
             (now_iso(), "manual_cancel", trade_id)
         )
+        if updated.rowcount != 1:
+            raise HTTPException(409, "Trade status changed concurrently; refresh and try again.")
     return {"id": trade_id, "status": "CANCELLED",
             "message": "معامله آزمایشی لغو شد؛ قیمت خروج و سود/زیان ساختگی ثبت نشد."}
 
 
 @app.post("/api/paper/trades/{trade_id}/close")
-def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
+def close_paper_trade(trade_id: int, payload: CloseTradeRequest, x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     with db() as con:
         row = con.execute("SELECT * FROM paper_trades WHERE id=?", (trade_id,)).fetchone()
         if row is None:
@@ -547,10 +589,12 @@ def close_paper_trade(trade_id: int, payload: CloseTradeRequest):
             raise HTTPException(409, "این معامله قبلاً بسته شده است.")
         direction = 1 if row["side"] == "long" else -1
         pnl = (payload.exit_price - row["entry"]) * row["size"] * direction
-        con.execute(
-            "UPDATE paper_trades SET status='CLOSED', exit_price=?, pnl=?, closed_at=?, exit_reason=? WHERE id=?",
+        updated = con.execute(
+            "UPDATE paper_trades SET status='CLOSED', exit_price=?, pnl=?, closed_at=?, exit_reason=? WHERE id=? AND status='OPEN'",
             (payload.exit_price, pnl, now_iso(), payload.reason, trade_id)
         )
+        if updated.rowcount != 1:
+            raise HTTPException(409, "Trade status changed concurrently; refresh and try again.")
     return {"id": trade_id, "status": "CLOSED", "pnl": round(pnl, 8),
             "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
 
@@ -617,7 +661,11 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
 
 
 @app.post("/api/strategy/analyze")
-async def analyze_strategy(payload: StrategyRequest):
+async def analyze_strategy(
+    payload: StrategyRequest,
+    x_hamrah_token: str | None = Header(default=None)
+):
+    authorize_dashboard(x_hamrah_token)
     candles_result = await market_klines(payload.symbol, payload.interval, 128)
     result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
     async with httpx.AsyncClient(timeout=8.0) as client:
@@ -658,7 +706,8 @@ async def analyze_strategy(payload: StrategyRequest):
 
 
 @app.post("/api/paper/monitor")
-async def monitor_paper_trades():
+async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     with db() as con:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM paper_trades WHERE status='OPEN' AND auto_manage=1"
@@ -707,8 +756,9 @@ async def monitor_paper_trades():
 
 
 @app.post("/api/strategy/scan")
-async def scan_strategies():
+async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
     """Compare four markets; optional Kronos + Ollama rank only risk-approved setups."""
+    authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
     symbols = (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"),
@@ -716,7 +766,8 @@ async def scan_strategies():
     for symbol, market in symbols:
         try:
             item = await analyze_strategy(StrategyRequest(symbol=symbol, interval="1h",
-                                                           balance=1.0, max_risk_pct=1.0))
+                                                           balance=1.0, max_risk_pct=MAX_RISK_PCT),
+                                          x_hamrah_token=x_hamrah_token)
             item["market"] = market
             item["scan_symbol"] = symbol
             item["kronos"] = {"status": "not_configured"}
@@ -792,9 +843,10 @@ async def scan_strategies():
 
 
 @app.post("/api/paper/auto-cycle")
-async def paper_auto_cycle():
-    """Manage an open paper trade; if flat, scan all markets and open the top valid setup."""
-    monitor = await monitor_paper_trades()
+async def paper_auto_cycle(x_hamrah_token: str | None = Header(default=None)):
+    """Monitor paper trades and return a proposal; never open a trade automatically."""
+    authorize_dashboard(x_hamrah_token)
+    monitor = await monitor_paper_trades(x_hamrah_token=x_hamrah_token)
     with db() as con:
         opened = con.execute("SELECT id,market,symbol,side,entry,stop_loss,take_profit FROM paper_trades WHERE status='OPEN'").fetchone()
     if opened:
@@ -814,7 +866,7 @@ async def paper_auto_cycle():
                         "message": "برای جلوگیری از معامله‌گری بیش‌ازحد، پس از هر ورود یک ساعت مکث اعمال می‌شود."}
         except Exception:
             pass
-    scan = await scan_strategies()
+    scan = await scan_strategies(x_hamrah_token=x_hamrah_token)
     selection = scan.get("selection") or {}
     if selection.get("mode") != "ollama_ai":
         return {"action": "ai_selection_required", "scan": scan, "monitor": monitor,
@@ -822,24 +874,17 @@ async def paper_auto_cycle():
     best = scan.get("best")
     if not best:
         return {"action": "wait", "scan": scan, "monitor": monitor,
-                "message": "Ollama abstained or no risk-approved setup was found."}
-    payload = PaperTradeRequest(
-        market=best["market"], symbol=best["symbol"], side=best["side"],
-        balance=1.0, entry=best["entry_reference"], stop_loss=best["stop_loss"],
-        take_profit=best["take_profit"], size=best["size"], max_risk_pct=1.0,
-        auto_manage=True, strategy="HAMRAH-AUTO-TECH-v1",
-        max_hold_minutes=best.get("max_hold_minutes", 1440))
-    created = create_paper_trade(payload)
-    return {"action": "opened_paper_trade", "trade": created, "selected": best,
-            "monitor": monitor,
-            "message": "Best valid setup opened automatically in the paper account only."}
+                "message": "No risk-approved proposal is available."}
+    return {"action": "awaiting_owner_approval", "scan": scan,
+            "selected": best, "monitor": monitor,
+            "message": "Proposal only. An owner must explicitly approve before a paper trade is opened."}
 
 # Optional local AI engines. The inference worker stays on the user's own PC.
-class AIChatRequest(BaseModel):
+class AIChatRequest(APIInputModel):
     message: str = Field(min_length=1, max_length=4000)
 
 
-class AICandle(BaseModel):
+class AICandle(APIInputModel):
     timestamp: str
     open: float = Field(gt=0)
     high: float = Field(gt=0)
@@ -848,7 +893,7 @@ class AICandle(BaseModel):
     volume: float = Field(default=0, ge=0)
 
 
-class KronosForecastRequest(BaseModel):
+class KronosForecastRequest(APIInputModel):
     candles: list[AICandle] = Field(min_length=32, max_length=512)
     pred_len: int = Field(default=12, ge=1, le=48)
     interval_minutes: int = Field(default=60, ge=1, le=1440)
@@ -856,7 +901,8 @@ class KronosForecastRequest(BaseModel):
 
 
 @app.get("/api/ai/status")
-async def ai_status():
+async def ai_status(x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
     return await worker_health()
 
 
@@ -872,7 +918,7 @@ async def ai_kronos_forecast(payload: KronosForecastRequest, x_hamrah_token: str
     return await call_worker("/kronos/forecast", payload.model_dump())
 
 
-class AgencyReviewRequest(BaseModel):
+class AgencyReviewRequest(APIInputModel):
     market: str = Field(default="unknown", max_length=40)
     symbol: str = Field(default="unknown", max_length=24)
     timeframe: str = Field(default="unknown", max_length=20)
