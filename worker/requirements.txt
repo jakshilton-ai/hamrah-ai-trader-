@@ -6,3 +6,4 @@ pandas==2.2.3
 torch
 transformers
 huggingface_hub
+websockets==14.2
