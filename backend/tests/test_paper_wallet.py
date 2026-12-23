@@ -88,10 +88,7 @@ class PaperWalletLedgerTests(unittest.IsolatedAsyncioTestCase):
         )
         candles = {"candles": [], "quality": {"valid": True}, "source": "test"}
         signal = {"signal": "wait", "tradable": False, "side": "long", "indicators": {}}
-        with patch.object(api, "market_klines", new=AsyncMock(return_value=candles)), \\
-             patch.object(api, "_technical_signal", return_value=signal) as technical, \\
-             patch.object(api, "crypto_price", new=AsyncMock(return_value={"price": 100, "quote": "USD"})), \\
-             patch.object(api, "evaluate_agents", return_value={"approved": True}):
+        with patch.object(api, "market_klines", new=AsyncMock(return_value=candles)), patch.object(api, "_technical_signal", return_value=signal) as technical, patch.object(api, "crypto_price", new=AsyncMock(return_value={"price": 100, "quote": "USD"})), patch.object(api, "evaluate_agents", return_value={"approved": True}):
             result = await api.analyze_strategy(payload, x_hamrah_token="wallet-test-token")
         self.assertEqual(technical.call_args.args[1], 10000)
         self.assertEqual(result["paper_wallet_balance"], 10000)
