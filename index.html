@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#07111f">
-<title>HAMRAH AI TRADER</title>
+<title>HAMRAH PRIME | مرکز فرماندهی هوشمند</title>
 <link rel="manifest" href="manifest.webmanifest">
 <style>
 :root{color-scheme:dark;--bg:#07111f;--panel:#101d2e;--panel2:#14243a;--line:#24364e;--txt:#edf4ff;--muted:#91a4bd;--green:#32d49a;--red:#ff6b78;--gold:#e8bd59;--blue:#69a9ff}
@@ -56,6 +56,170 @@
 .owner-gate-foot{font-size:10px;color:#6f8da8;margin-top:18px}
 body:not(.owner-authenticated) .wrap{visibility:hidden}
 body.owner-authenticated .owner-gate{display:none}
+
+/* HAMRAH PRIME — command-center visual system */
+:root{
+ --bg:#050a16;--panel:#0b1528;--panel2:#101e36;--line:#203958;
+ --txt:#edf6ff;--muted:#8ea7c7;--green:#48e2bd;--red:#ff718b;
+ --gold:#f4cb72;--blue:#63c9ff;--violet:#9b8cff;
+}
+html{scroll-behavior:smooth;background:#050a16}
+body{
+ background:
+  radial-gradient(ellipse at 50% -12%,#173d66 0,transparent 40%),
+  radial-gradient(ellipse at 100% 40%,#10264a66 0,transparent 38%),
+  radial-gradient(ellipse at 0% 80%,#132b4b55 0,transparent 36%),#050a16;
+ color:var(--txt);font-family:Tahoma,"Segoe UI",Arial,sans-serif;
+}
+.wrap{max-width:1480px;padding:22px clamp(14px,2.5vw,36px) 56px}
+.top{padding:10px 4px 18px;border-bottom:1px solid #27405f88;margin-bottom:10px}
+.brand{gap:14px}
+.brand .logo{
+ width:52px;height:52px;border-radius:17px;color:#e9faff;font-size:24px;
+ background:linear-gradient(145deg,#1c9ed0,#5b62e8 58%,#9b71ff);
+ border:1px solid #8ce6ff88;box-shadow:0 0 26px #249fe855,inset 0 1px 12px #ffffff44;
+}
+.brand h1{font-size:20px;letter-spacing:2px;color:#eaf7ff;text-shadow:0 0 20px #4bbdff55}
+.brand small{font-size:10px;letter-spacing:1.4px;color:#7fc8ed}
+.pill{border-color:#287d83;background:#0a2a35;color:#80f1df;padding:7px 13px}
+.main-nav{
+ top:0;margin-inline:-6px;padding:12px 6px 16px;
+ background:linear-gradient(180deg,#050a16f7,#050a16e8 72%,transparent);
+}
+.main-nav button{
+ min-width:112px;padding:12px 15px;border-radius:14px;
+ border-color:#294365;background:linear-gradient(145deg,#142943,#0b172a);
+ color:#c9ddf5;box-shadow:0 8px 24px #0004;transition:all .2s ease;
+}
+.main-nav button:hover{border-color:#58cfff;transform:translateY(-2px);box-shadow:0 0 20px #37baff22}
+.main-nav button.active,.main-nav button:focus-visible{
+ border-color:#55dbdc;background:linear-gradient(145deg,#12516a,#123d54);
+ color:#f1ffff;box-shadow:0 0 0 1px #55dbdc44,0 0 24px #2bbddc22;
+}
+.workspace-layout{grid-template-columns:minmax(285px,350px) minmax(0,1fr);gap:20px}
+.workspace-main{min-width:0}
+.ai-sidebar{
+ top:84px;max-height:calc(100vh - 100px);padding:15px;
+ border:1px solid #2d5877;border-radius:22px;
+ background:linear-gradient(155deg,#102842ed,#091426f5 72%);
+ box-shadow:0 18px 50px #0006,0 0 32px #1b8cc51a,inset 0 1px #ffffff0d;
+}
+.ai-sidebar-heading{padding:7px 5px 15px;border-color:#294765}
+.ai-sidebar-heading>span{
+ width:42px;height:42px;border-radius:14px;font-size:23px;
+ color:#9ef4ff;background:linear-gradient(145deg,#11536a,#263d79);
+ box-shadow:0 0 22px #26c9e644;
+}
+.ai-sidebar-heading strong{font-size:14px;letter-spacing:.3px}
+.ai-sidebar-heading small{font-size:10px;color:#83a9c8}
+.ai-sidebar #aiPanel>.card,.ai-sidebar #aiPanel .card{
+ border-color:#294967;background:linear-gradient(145deg,#11243c,#0b1729);
+ border-radius:15px;box-shadow:inset 0 1px #ffffff08;
+}
+.hero{
+ position:relative;isolation:isolate;overflow:hidden;min-height:260px;
+ display:flex;flex-direction:column;justify-content:center;
+ padding:38px 34px;border:1px solid #34739a;border-radius:26px;
+ background:
+  radial-gradient(ellipse at 78% 50%,#17628a66 0,transparent 36%),
+  radial-gradient(ellipse at 100% 0%,#5652a644 0,transparent 44%),
+  linear-gradient(115deg,#102b49 0%,#0b1a31 55%,#101d38 100%);
+ box-shadow:0 18px 50px #0005,inset 0 1px #ffffff12;
+}
+.hero:before{
+ content:"";position:absolute;z-index:-1;width:210px;height:210px;right:8%;top:50%;
+ transform:translateY(-50%);border-radius:50%;
+ background:
+  radial-gradient(circle at 50% 50%,#b9f7ff 0 2%,#5bd9ff 3% 5%,#1d8fc8 7% 10%,#102e5c 18%,transparent 19%),
+  repeating-radial-gradient(circle at 50% 50%,transparent 0 22px,#55d7ff55 23px 24px,#8b8aff33 25px 26px,transparent 27px 34px);
+ border:1px solid #5ad7ff66;
+ box-shadow:0 0 25px #39c8ff66,0 0 70px #276bdb55,inset 0 0 36px #38c9ff33;
+ animation:primePulse 7s ease-in-out infinite;
+}
+.hero:after{
+ content:"HAMRAH PRIME  /  PRIVATE INTELLIGENCE";
+ position:absolute;right:34px;bottom:18px;color:#73c9e8;
+ font-size:9px;letter-spacing:2.1px;opacity:.75;
+}
+@keyframes primePulse{0%,100%{filter:brightness(.88);transform:translateY(-50%) scale(.97)}50%{filter:brightness(1.18);transform:translateY(-50%) scale(1.035)}}
+.hero h2{font-size:clamp(23px,3vw,34px);font-weight:800;letter-spacing:.2px;max-width:65%;color:#f2fbff;text-shadow:0 0 24px #59bfff44}
+.hero p{max-width:62%;font-size:14px;line-height:2;color:#b7d1e9}
+.hero .notice{max-width:65%;border-right-color:#62d9f4;background:#09243caa;color:#bfeeff}
+.stats{gap:13px;margin:18px 0}
+.stats .card,.card{
+ border:1px solid #294360;border-radius:18px;
+ background:linear-gradient(150deg,#12243d,#0b1729 78%);
+ box-shadow:0 12px 30px #0003,inset 0 1px #ffffff08;
+ transition:border-color .2s,transform .2s,box-shadow .2s;
+}
+.stats .card:hover,.market:hover{border-color:#4abde2;transform:translateY(-2px);box-shadow:0 14px 32px #0005,0 0 22px #26a9d51a}
+.stat-label{font-size:11px;color:#8caac9}
+.stat-value{font-size:24px;color:#f0f8ff}
+.section-title{font-size:17px;color:#dff3ff;margin-top:26px}
+.markets{gap:13px}
+.market{border-radius:17px;background:linear-gradient(145deg,#122945,#0b182c)}
+.market.active{border-color:#4de2c5;box-shadow:0 0 0 1px #4de2c555,0 0 24px #36d4b522}
+.market .symbol{color:#78d9ff}
+button{
+ border-radius:12px;background:linear-gradient(110deg,#35cdb9,#65d9e9);
+ color:#031a27;box-shadow:0 6px 18px #20a9a322;transition:filter .18s,transform .18s;
+}
+button:hover{filter:brightness(1.12);transform:translateY(-1px)}
+button:disabled{opacity:.55;cursor:not-allowed;transform:none}
+button.secondary{background:linear-gradient(145deg,#1b3654,#12243b);color:#dceeff;border:1px solid #355675;box-shadow:none}
+button.danger{background:linear-gradient(145deg,#512638,#351a2a);color:#ffe2e8;border:1px solid #8b4057}
+input,select,textarea{
+ background:#071426;border:1px solid #2b4767;color:#edf7ff;border-radius:11px;
+}
+input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color:#59d3f2}
+.status,.trade{border-color:#243e5b}
+.notice{border-right-color:#e6c16d;background:#2b281faa;color:#f6e5b8}
+.footer{color:#6f8ca9}
+.owner-gate{
+ background:
+  radial-gradient(ellipse at 50% 35%,#174e78 0%,#0b1b34 42%,#030812 100%),
+  #030812;
+}
+.owner-gate-card{
+ width:min(470px,100%);padding:34px;border-color:#328fbd;border-radius:26px;
+ background:linear-gradient(155deg,#102e4cF2,#071426F7);
+ box-shadow:0 0 65px #0d9fe044,inset 0 1px #ffffff18;
+}
+.owner-gate-emblem{
+ width:88px;height:88px;border-color:#5adfff;
+ background:radial-gradient(circle,#1d668d,#102b50 65%,#0a1a30);
+ color:#b5f3ff;font-size:42px;
+ box-shadow:0 0 35px #149ce888,inset 0 0 22px #149ce855;
+}
+.owner-gate-card h1{font-size:27px;letter-spacing:3px;color:#a6edff}
+.owner-gate-card p{line-height:2;color:#b8d3e8}
+@media(max-width:850px){
+ .wrap{padding:12px 12px 40px}
+ .workspace-layout{grid-template-columns:minmax(0,1fr);gap:14px}
+ .ai-sidebar{position:relative;top:auto;max-height:none;overflow:visible}
+ .hero{min-height:245px;padding:26px 22px}
+ .hero:before{width:155px;height:155px;right:4%;opacity:.75}
+ .hero h2,.hero p,.hero .notice{max-width:75%}
+}
+@media(max-width:560px){
+ .top{align-items:flex-start;flex-wrap:wrap}
+ .brand h1{font-size:16px}
+ .brand .logo{width:44px;height:44px}
+ .main-nav button{min-width:92px}
+ .hero{min-height:290px;padding:24px 18px 82px}
+ .hero:before{width:118px;height:118px;right:5%;top:auto;bottom:12px;transform:none;opacity:.7}
+ .hero:after{right:18px;bottom:12px;font-size:7px}
+ .hero h2,.hero p,.hero .notice{max-width:100%;position:relative;z-index:1}
+ .hero h2{font-size:22px}
+ .hero p{font-size:12px}
+ .stats{gap:7px}
+ .stats .card{padding:10px 8px}
+ .stat-value{font-size:17px}
+ .stat-label{font-size:9px}
+ .markets{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .owner-gate-card{padding:24px 20px}
+}
+
 </style>
 </head>
 <body>
@@ -124,7 +288,7 @@ body.owner-authenticated .owner-gate{display:none}
 </script>
 <div class="wrap">
 <header class="top">
- <div class="brand"><div class="logo">H</div><div><h1>HAMRAH AI TRADER</h1><small>نسخه اولیه همراه‌یار معاملاتی</small></div></div>
+ <div class="brand"><div class="logo">H</div><div><h1>HAMRAH PRIME</h1><small>PRIVATE AI COMMAND CENTER</small></div></div>
  <div class="row" style="flex:0 0 auto"><span class="pill">● حالت آزمایشی امن</span><button class="secondary" id="ownerLogout" type="button">خروج امن</button></div>
 </header>
 <nav class="main-nav" aria-label="منوی اصلی HAMRAH">
@@ -173,7 +337,7 @@ body.owner-authenticated .owner-gate{display:none}
  </aside>
  <main class="workspace-main">
 <section class="hero">
- <h2>مرکز فرماندهی هوشمند</h2>
+ <h2>مرکز فرماندهی هوش مصنوعی</h2>
  <p>پایش سه بازار، ثبت معاملات مجازی و ارزیابی استراتژی‌ها؛ بدون نیاز به سرمایه واقعی.</p>
  <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
