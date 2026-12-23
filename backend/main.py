@@ -87,7 +87,7 @@ async def owner_only_api(request, call_next):
     """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
     path = request.url.path
     if path.startswith("/api/") and path not in (
-        "/api/health", "/api/research/observations", "/api/auth/session"
+        "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/auth/session"
     ) and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
         supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
@@ -497,6 +497,28 @@ def delete_owner_memory(memory_id: int,
     if not deleted:
         raise HTTPException(404, "Owner memory entry not found.")
     return {"deleted": True, "id": memory_id}
+
+
+@app.get("/api/research/owner-context")
+def research_owner_context(x_research_token: str | None = Header(default=None)):
+    """Expose a bounded set of owner-authored operating context to the private worker only."""
+    authorize_research_worker(x_research_token)
+    with db() as con:
+        rows = con.execute(
+            """SELECT category,title,content,updated_at FROM owner_memory
+               WHERE category IN ('instruction','decision','preference','project')
+               ORDER BY CASE category
+                   WHEN 'instruction' THEN 0 WHEN 'decision' THEN 1
+                   WHEN 'preference' THEN 2 ELSE 3 END, id DESC
+               LIMIT 20"""
+        ).fetchall()
+    items = [{
+        "category": row["category"],
+        "title": row["title"][:100],
+        "content": row["content"][:1000],
+        "updated_at": row["updated_at"],
+    } for row in rows]
+    return {"items": items, "total": len(items), "as_of": now_iso()}
 
 
 @app.post("/api/research/observations")

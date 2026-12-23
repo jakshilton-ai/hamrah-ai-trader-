@@ -15,7 +15,7 @@ class OwnerMemoryAPITests(unittest.IsolatedAsyncioTestCase):
         api.USE_POSTGRES = False
         api.DB_PATH = str(Path(self.tmp.name) / "owner_memory.sqlite3")
         api.init_db()
-        self.env = patch.dict("os.environ", {"AI_DASHBOARD_TOKEN": "owner-memory-test-token"})
+        self.env = patch.dict("os.environ", {"AI_DASHBOARD_TOKEN": "owner-memory-test-token", "AI_WORKER_TOKEN": "owner-memory-worker-token"})
         self.env.start()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=api.app), base_url="http://test"
@@ -52,6 +52,36 @@ class OwnerMemoryAPITests(unittest.IsolatedAsyncioTestCase):
 
         empty = await self.client.get("/api/owner/memory", headers=self.headers)
         self.assertEqual(empty.json()["total"], 0)
+
+    async def test_private_worker_receives_bounded_owner_context_only(self):
+        payloads = [
+            {"category": "instruction", "title": "Safety", "content": "Live trading remains disabled."},
+            {"category": "note", "title": "Private note", "content": "Do not expose this to worker."},
+        ]
+        for payload in payloads:
+            response = await self.client.post(
+                "/api/owner/memory", json=payload, headers=self.headers
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+
+        denied = await self.client.get("/api/research/owner-context")
+        self.assertEqual(denied.status_code, 401)
+
+        allowed = await self.client.get(
+            "/api/research/owner-context",
+            headers={"X-Research-Token": "owner-memory-worker-token"},
+        )
+        self.assertEqual(allowed.status_code, 200, allowed.text)
+        self.assertEqual(allowed.json()["total"], 1)
+        self.assertEqual(allowed.json()["items"][0]["title"], "Safety")
+        self.assertNotIn("Private note", str(allowed.json()))
+
+    async def test_private_worker_context_rejects_wrong_worker_token(self):
+        response = await self.client.get(
+            "/api/research/owner-context",
+            headers={"X-Research-Token": "wrong-worker-token"},
+        )
+        self.assertEqual(response.status_code, 401)
 
     async def test_owner_memory_rejects_unauthenticated_access(self):
         response = await self.client.get("/api/owner/memory")

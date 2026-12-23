@@ -1111,3 +1111,54 @@ class TraderIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.old_cache = (mw._OWNER_CONTEXT_CACHE, mw._OWNER_CONTEXT_CACHE_AT)
+        mw._OWNER_CONTEXT_CACHE = ""
+        mw._OWNER_CONTEXT_CACHE_AT = -1_000_000_000.0
+
+    async def asyncTearDown(self):
+        mw._OWNER_CONTEXT_CACHE, mw._OWNER_CONTEXT_CACHE_AT = self.old_cache
+
+    async def test_private_owner_context_is_loaded_with_worker_token_and_cached(self):
+        response = unittest.mock.Mock()
+        response.json.return_value = {
+            "items": [
+                {"category": "instruction", "title": "Safety",
+                 "content": "Live trading stays disabled."}
+            ]
+        }
+        response.raise_for_status = unittest.mock.Mock()
+
+        client = unittest.mock.Mock()
+        client.__aenter__ = AsyncMock(return_value=client)
+        client.__aexit__ = AsyncMock(return_value=None)
+        client.get = AsyncMock(return_value=response)
+
+        with patch.object(mw, "TOKEN", "worker-secret"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=client):
+            first = await mw._load_owner_context()
+            second = await mw._load_owner_context()
+
+        self.assertIn("Live trading stays disabled.", first)
+        self.assertEqual(first, second)
+        client.get.assert_awaited_once()
+        self.assertEqual(
+            client.get.await_args.kwargs["headers"]["X-Research-Token"],
+            "worker-secret",
+        )
+
+    async def test_owner_context_failure_keeps_previous_cache(self):
+        mw._OWNER_CONTEXT_CACHE = "- [instruction] Safety: Live trading stays disabled."
+        mw._OWNER_CONTEXT_CACHE_AT = -1_000_000_000.0
+
+        with patch.object(mw, "TOKEN", "worker-secret"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", side_effect=RuntimeError("offline")):
+            context = await mw._load_owner_context()
+
+        self.assertIn("Live trading stays disabled.", context)
+        self.assertIn("owner_context_last_error", mw.STATUS)
