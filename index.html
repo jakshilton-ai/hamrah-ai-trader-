@@ -493,10 +493,11 @@ function stopHamrahLiveSocket(){
  if(hamrahLiveSocket){const old=hamrahLiveSocket;hamrahLiveSocket=null;try{old.close()}catch(_){}}
 }
 function connectHamrahLiveChart(symbol,seconds){
+ stopHamrahLiveSocket();
  const pair=hamrahKrakenSymbols[symbol];
- if(!pair){$('chartState').textContent='جریان تیک زنده فعلاً برای این نماد در دسترس نیست';$('chartState').className='gold';$('chartMeta').textContent='نمای ثانیه‌ای فعلاً برای BTC/USD و ETH/USD از جریان عمومی معاملات Kraken فعال است. برای طلا و فارکس باید منبع تیک مجاز و زنده متصل شود.';return}
- stopHamrahLiveSocket();hamrahLiveCandles=[];hamrahLiveBucket=0;hamrahLiveSeconds=seconds;hamrahLiveSymbol=symbol;
- window.__hamrahCandles=hamrahLiveCandles;drawCandles(hamrahLiveCandles);
+ if(!pair){window.__hamrahCandles=null;$('chartState').textContent='جریان تیک زنده فعلاً برای این نماد در دسترس نیست';$('chartState').className='gold';$('chartMeta').textContent='نمای ثانیه‌ای فعلاً برای BTC/USD و ETH/USD از جریان عمومی معاملات Kraken فعال است. برای طلا و فارکس باید منبع تیک مجاز و زنده متصل شود.';return}
+ hamrahLiveCandles=[];hamrahLiveBucket=0;hamrahLiveSeconds=seconds;hamrahLiveSymbol=symbol;
+ window.__hamrahCandles=null;const liveCanvas=$('candleChart');liveCanvas.getContext('2d').clearRect(0,0,liveCanvas.width,liveCanvas.height);
  $('chartState').textContent='در حال اتصال به جریان معاملات زنده…';$('chartState').className='gold';
  $('chartMeta').textContent='در انتظار نخستین تیک واقعی بازار؛ کندل‌ها فقط از معاملات دریافتی ساخته می‌شوند.';
  const socket=new WebSocket('wss://ws.kraken.com/v2');hamrahLiveSocket=socket;
