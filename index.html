@@ -141,6 +141,31 @@
  <h4 class="section-title">جفت‌ارزهای فارکس</h4><div id="forexCharts" class="multi-chart-grid"></div>
  <small class="muted">منابع: Kraken برای کریپتو، Gold-API برای قیمت فلزات، Yahoo Finance برای کندل فلزات و فارکس، ExchangeRate-API برای نرخ‌های مرجع فارکس. این داده‌ها برای پژوهش‌اند و ممکن است تأخیر داشته باشند.</small>
 </section>
+<style id="researchScanStyles">
+#scanMarketsResultTop{margin-top:14px;direction:rtl;text-align:right;color:var(--text,#eaf2f8)}
+#scanMarketsResultTop .scan-report{display:grid;gap:12px}
+#scanMarketsResultTop .scan-report-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#10283b}
+#scanMarketsResultTop .scan-report-head strong{font-size:14px}
+#scanMarketsResultTop .scan-report-time{font-size:11px;color:var(--muted)}
+#scanMarketsResultTop .scan-table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:#0b1928}
+#scanMarketsResultTop table{width:100%;min-width:650px;border-collapse:collapse;text-align:center;font-size:12px}
+#scanMarketsResultTop th{background:#17364b;color:#d9ecf8;font-weight:700;white-space:nowrap}
+#scanMarketsResultTop th,#scanMarketsResultTop td{padding:12px 10px;border-bottom:1px solid #294052}
+#scanMarketsResultTop tbody tr:last-child td{border-bottom:0}
+#scanMarketsResultTop tbody tr:nth-child(even){background:#102235}
+#scanMarketsResultTop td:first-child{text-align:right;font-weight:700;white-space:nowrap}
+#scanMarketsResultTop .scan-pill{display:inline-block;padding:4px 9px;border-radius:20px;background:#24394a;color:#e8f1f8;white-space:nowrap}
+#scanMarketsResultTop .scan-good{background:#124b3d;color:#a5f2d2}
+#scanMarketsResultTop .scan-warn{background:#59451b;color:#ffe2a1}
+#scanMarketsResultTop .scan-bad{background:#552b34;color:#ffc2cb}
+#scanMarketsResultTop .scan-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#scanMarketsResultTop .scan-summary-card{min-width:0;padding:12px;border:1px solid var(--line);border-radius:11px;background:#102235}
+#scanMarketsResultTop .scan-summary-card b{display:block;margin-bottom:6px;color:#9fc6df;font-size:11px}
+#scanMarketsResultTop .scan-summary-card span{display:block;font-size:12px;line-height:1.9;overflow-wrap:anywhere}
+#scanMarketsResultTop .scan-diagnostics{padding:12px;border:1px solid #66512b;border-radius:11px;background:#302819;font-size:11px;line-height:1.9;overflow-wrap:anywhere}
+#scanMarketsResultTop .scan-note{font-size:11px;color:var(--muted);text-align:center;padding:8px}
+@media(max-width:600px){#scanMarketsResultTop .scan-summary{grid-template-columns:1fr}#scanMarketsResultTop th,#scanMarketsResultTop td{padding:10px 8px}}
+</style>
 <section class="card" id="oneShotResearchPanel" style="margin-top:12px;border-color:#69a9ff">
  <div class="row"><strong>اسکن پژوهشی چهار بازار</strong><button id="scanMarketsOnlyTop" class="secondary">اجرای اسکن یک‌باره</button></div>
  <small class="muted">تحلیل BTC، ETH، طلا و EUR/USD با Ollama و Chronos-3؛ فقط گزارش پژوهشی است و هیچ معامله‌ای باز نمی‌کند.</small>
@@ -711,13 +736,24 @@ document.addEventListener('click', async (event) => {
   const r=await fetch(base()+'/api/strategy/scan',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:'{}'});
   const d=await r.json();
   if(!r.ok) throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
-  const lines=(d.candidates||[]).map(x=>{
-   const k=x.kronos||{};
-   const change=k.predicted_change_pct==null?'ناموجود':(k.predicted_change_pct>0?'+':'')+k.predicted_change_pct+'٪';
-   return (x.symbol||x.scan_symbol)+' | سیگنال: '+(x.signal||'wait')+' | اطمینان: '+(x.confidence??'—')+'٪ | اجماع ۸ عامل: '+((x.multi_agent&&x.multi_agent.approved)?'تأیید':'عدم تأیید')+' | Chronos-3: '+(k.status==='forecast_ready'?(k.direction==='up'?'صعودی':k.direction==='down'?'نزولی':'خنثی')+' ('+change+')':(k.status||'ناموجود'));
-  });
-  const sel=d.selection||{},agency=d.agency_review||{};
-  const diag=d.diagnostics||{}; const diagLines=[]; if(sel.diagnostic)diagLines.push('تشخیص انتخاب Ollama: '+sel.diagnostic); if(diag.ollama_error)diagLines.push('خطای Ollama: '+diag.ollama_error); (diag.chronos_failures||[]).forEach(x=>diagLines.push('خطای Chronos '+(x.symbol||'')+': '+(x.error||x.message||JSON.stringify(x)))); out.textContent='زمان تحلیل: '+(d.as_of||'—')+'\\n'+lines.join('\\n')+'\\n\\nانتخاب Ollama: '+(sel.mode||'نامشخص')+' · '+(sel.summary||'')+'\\nبازبینی پژوهشی: '+(agency.status||'اجرا نشد')+' · '+(agency.recommendation||'wait')+(diagLines.length?'\\n\\nجزئیات فنی برای عیب‌یابی:\\n'+diagLines.join('\\n'):'\\n\\nجزئیات فنی از سرور دریافت نشد؛ احتمالاً نسخه Backend هنوز به‌روزرسانی نشده است.')+'\\n\\nاین گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.';
+  const esc=v=>String(v??'—').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  const candidates=d.candidates||[];
+  const signalLabel=v=>({long:'خرید / صعودی',short:'فروش / نزولی',wait:'انتظار'}[String(v||'wait').toLowerCase()]||String(v||'نامشخص'));
+  const rows=candidates.map(x=>{
+   const k=x.kronos||{},ready=k.status==='forecast_ready';
+   const change=k.predicted_change_pct==null?'—':(k.predicted_change_pct>0?'+':'')+k.predicted_change_pct+'٪';
+   const chronos=ready?((k.direction==='up'?'صعودی':k.direction==='down'?'نزولی':'خنثی')+' · '+change):'در دسترس نیست';
+   const approved=!!(x.multi_agent&&x.multi_agent.approved);
+   const sig=String(x.signal||'wait').toLowerCase();
+   return '<tr><td>'+esc(x.symbol||x.scan_symbol)+'</td><td><span class="scan-pill '+(sig==='wait'?'scan-warn':'')+'">'+esc(signalLabel(sig))+'</span></td><td>'+esc((x.confidence??'—')+'٪')+'</td><td><span class="scan-pill '+(approved?'scan-good':'scan-warn')+'">'+(approved?'تأیید':'عدم تأیید')+'</span></td><td><span class="scan-pill '+(ready?'scan-good':'scan-warn')+'">'+esc(chronos)+'</span></td></tr>';
+  }).join('');
+  const sel=d.selection||{},agency=d.agency_review||{},diag=d.diagnostics||{};
+  const diagLines=[];
+  if(sel.diagnostic)diagLines.push('تشخیص انتخاب Ollama: '+sel.diagnostic);
+  if(diag.ollama_error)diagLines.push('خطای Ollama: '+diag.ollama_error);
+  (diag.chronos_failures||[]).forEach(x=>diagLines.push('خطای Chronos '+(x.symbol||'')+': '+(x.error||x.message||JSON.stringify(x))));
+  const modeLabel=sel.mode==='ollama_ai'?'انتخاب هوش مصنوعی Ollama':sel.mode==='rules_fallback'?'رتبه‌بندی جایگزین قاعده‌محور':sel.mode==='no_eligible_candidate'?'هیچ فرصت مجازی یافت نشد':(sel.mode||'نامشخص');
+  out.innerHTML='<div class="scan-report"><div class="scan-report-head"><strong>گزارش پژوهشی بازارها</strong><span class="scan-report-time">زمان تحلیل: '+esc(d.as_of||'—')+'</span></div><div class="scan-table-wrap"><table><thead><tr><th>بازار</th><th>سیگنال</th><th>اطمینان</th><th>اجماع ۸ عامل</th><th>پیش‌بینی Chronos-3</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">داده‌ای دریافت نشد</td></tr>')+'</tbody></table></div><div class="scan-summary"><div class="scan-summary-card"><b>موتور انتخاب</b><span>'+esc(modeLabel)+'</span><span>'+esc(sel.summary||'توضیحی ارائه نشده')+'</span></div><div class="scan-summary-card"><b>بازبینی پژوهشی</b><span>'+esc(agency.status||'اجرا نشد')+' · '+esc(agency.recommendation||'wait')+'</span></div></div>'+(diagLines.length?'<div class="scan-diagnostics"><b>جزئیات فنی برای عیب‌یابی</b><br>'+diagLines.map(esc).join('<br>')+'</div>':'<div class="scan-note">جزئیات فنی از سرور دریافت نشد؛ ممکن است نسخه Backend هنوز به‌روزرسانی نشده باشد.</div>')+'<div class="scan-note">این گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.</div></div>';
  }catch(e){
   out.textContent='اسکن اجرا نشد: '+String(e.message||e)+'\\nاگر خطا 401 بود، توکن داشبورد در مرورگر معتبر نیست؛ آن را برای کسی ارسال نکن.';
  }finally{btn.disabled=false;}
