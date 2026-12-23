@@ -456,3 +456,57 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
             headers={"X-Hamrah-Token": "wrong-owner-token"},
         )
         self.assertEqual(response.status_code, 401)
+
+
+class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.original_settings = (api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH)
+        api.DATABASE_URL = ""
+        api.USE_POSTGRES = False
+        api.DB_PATH = str(Path(self.tmp.name) / "owner_sessions.sqlite3")
+        api.init_db()
+        self.env_patcher = patch.dict(
+            "os.environ", {"AI_DASHBOARD_TOKEN": "session-bootstrap-owner-key"}
+        )
+        self.env_patcher.start()
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app),
+            base_url="https://test",
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.env_patcher.stop()
+        api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH = self.original_settings
+        self.tmp.cleanup()
+
+    async def test_owner_key_exchanges_for_http_only_session_and_revokes(self):
+        created = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "session-bootstrap-owner-key"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        self.assertTrue(created.json()["authenticated"])
+        cookie = created.headers.get("set-cookie", "").lower()
+        self.assertIn("httponly", cookie)
+        self.assertIn("secure", cookie)
+        self.assertIn("samesite=none", cookie)
+
+        # The short-lived cookie alone must unlock protected owner routes.
+        protected = await self.client.get("/api/risk/config")
+        self.assertEqual(protected.status_code, 200, protected.text)
+
+        revoked = await self.client.delete("/api/auth/session")
+        self.assertEqual(revoked.status_code, 200, revoked.text)
+
+        denied = await self.client.get("/api/risk/config")
+        self.assertEqual(denied.status_code, 401)
+
+    async def test_session_creation_rejects_invalid_owner_key(self):
+        response = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "not-the-owner-key"},
+        )
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn("hamrah_owner_session", response.headers.get("set-cookie", ""))
