@@ -552,7 +552,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
  </div>
  <div class="card" style="margin-bottom:14px;border-color:#a78bfa">
   <strong>آزمایشگاه بک‌تست تاریخی HAMRAH</strong>
-  <p class="muted" style="font-size:11px">ارزیابی استراتژی EMA روی کندل‌های تاریخی با ورود در کندل بعدی، هزینه کارمزد و لغزش قیمت. این بخش فقط پژوهشی است و هیچ معامله‌ای ثبت نمی‌کند.</p>
+  <p class="muted" style="font-size:11px">ارزیابی EMA با جداسازی زمانی ۷۰٪ داده گرم‌کننده و ۳۰٪ داده خارج از نمونه؛ معاملات و معیارها فقط روی بخش پایانی و با هزینه کارمزد و لغزش محاسبه می‌شوند. این بخش فقط پژوهشی است و هیچ معامله‌ای ثبت نمی‌کند.</p>
   <div class="row">
    <div><label for="backtestSymbol">بازار</label><select id="backtestSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="XAUUSD">XAU/USD</option><option value="EURUSD">EUR/USD</option></select></div>
    <div><label for="backtestInterval">بازه زمانی</label><select id="backtestInterval"><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
@@ -568,7 +568,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
   <label for="backtestHold">حداکثر مدت نگهداری (کندل)</label><input id="backtestHold" type="number" min="1" max="500" value="48">
   <button id="runBacktest">اجرای بک‌تست پژوهشی</button>
   <div id="backtestResult" class="empty">هنوز بک‌تستی اجرا نشده است.</div>
-  <small class="muted">خروجی به کیفیت داده وابسته است؛ نتایج گذشته تضمین‌کننده آینده نیستند. نسخه فعلی از استراتژی مستقل EMA استفاده می‌کند و هنوز معادل موتور سیگنال اصلی HAMRAH نیست.</small>
+  <small class="muted">خروجی فقط روی ۳۰٪ پایانی داده‌ها سنجیده می‌شود؛ ۷۰٪ ابتدایی صرفاً برای گرم‌کردن EMA است و پارامترها در این نمونه بهینه نمی‌شوند. نتایج گذشته تضمین‌کننده آینده نیستند. این موتور مستقل EMA معادل موتور سیگنال اصلی HAMRAH نیست.</small>
  </div>
  <div class="card" style="margin-bottom:14px;border-color:#69a9ff">
   <strong>انتخاب هوشمند بازار و معاملات خودکار آزمایشی</strong>
@@ -1334,6 +1334,7 @@ document.addEventListener('click', async (event) => {
     'تعداد معاملات: '+(m.trade_count??0)+' · نرخ برد: '+pct(m.win_rate_pct),
     'بازده خالص: '+pct(m.net_return_pct)+' · افت سرمایه حداکثر: '+pct(m.max_drawdown_pct),
     'Profit Factor: '+(m.profit_factor??'—')+' · امید ریاضی: '+pct(m.expectancy_pct),
+    'ارزیابی: '+(data.evaluation?.method==='chronological_holdout'?'خارج از نمونه زمانی':'نامشخص')+' · کندل گرم‌کننده: '+(data.evaluation?.warmup_candles??'—')+' · کندل آزمون: '+(data.evaluation?.out_of_sample_candles??'—')+' ('+(data.evaluation?.out_of_sample_fraction_pct??'—')+'٪)',
     'هزینه رفت‌وبرگشت فرضی: '+(data.assumptions?.round_trip_cost_bps??'—')+' bps',
     'موتور: '+(data.engine||'—'),
     data.notice||''

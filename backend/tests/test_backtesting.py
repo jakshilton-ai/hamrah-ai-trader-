@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from backtesting import run_ema_backtest
+from backtesting import run_ema_backtest, run_ema_holdout_backtest
 
 class BacktestTests(unittest.TestCase):
     def candles(self, count=180):
@@ -21,6 +21,22 @@ class BacktestTests(unittest.TestCase):
         self.assertIn("max_drawdown_pct",result["metrics"])
         self.assertEqual(result["assumptions"]["round_trip_cost_bps"],24)
         self.assertTrue(all(t["entry_index"] > 0 for t in result["trades"]))
+
+    def test_holdout_reports_only_later_period_metrics(self):
+        rows=self.candles(240)
+        result=run_ema_holdout_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        evaluation=result["evaluation"]
+        self.assertEqual(result["engine"],"HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v1")
+        self.assertEqual(evaluation["warmup_candles"],168)
+        self.assertEqual(evaluation["out_of_sample_candles"],72)
+        self.assertFalse(evaluation["parameter_fitting"])
+        self.assertTrue(all(t["entry_index"] > evaluation["first_evaluation_index"] for t in result["trades"]))
+
+    def test_holdout_rejects_too_short_or_invalid_fraction(self):
+        with self.assertRaises(ValueError):
+            run_ema_holdout_backtest(self.candles(80),fast=8,slow=30)
+        with self.assertRaises(ValueError):
+            run_ema_holdout_backtest(self.candles(),test_fraction=0.8)
 
     def test_invalid_periods_rejected(self):
         with self.assertRaises(ValueError):
