@@ -22,6 +22,24 @@
  @media(max-width:650px){.wrap{padding-top:10px}.main-nav{margin-inline:-4px;padding-inline:4px}.main-nav button{min-width:94px;padding:9px 11px;font-size:11px}.top{align-items:center}.brand h1{font-size:15px}.hero{padding:16px}}
 
 @media(max-width:650px){.stats{grid-template-columns:repeat(3,1fr)}.stat-value{font-size:15px}.markets{grid-template-columns:1fr}.grid2{grid-template-columns:1fr}.hero h2{font-size:18px}.top{align-items:flex-start}}
+
+ .workspace-layout{display:grid;grid-template-columns:minmax(270px,320px) minmax(0,1fr);gap:14px;align-items:start;direction:rtl}
+ .workspace-main{min-width:0}
+ .ai-sidebar{position:sticky;top:78px;max-height:calc(100vh - 92px);overflow:auto;overscroll-behavior:contain;border:1px solid #2c4960;border-radius:18px;padding:11px;background:linear-gradient(160deg,#10283b,#0b1828);box-shadow:0 14px 34px #0004;scrollbar-width:thin}
+ .ai-sidebar-heading{display:flex;align-items:center;gap:10px;padding:4px 4px 11px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+ .ai-sidebar-heading>span{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;background:#17483f;color:#8cf0c7;font-size:20px}
+ .ai-sidebar-heading strong{display:block;font-size:13px}
+ .ai-sidebar-heading small{display:block;color:var(--muted);font-size:10px}
+ .ai-sidebar #aiPanel{margin-top:0!important;padding:9px;border:0;background:transparent;box-shadow:none}
+ .ai-sidebar #aiPanel>.card{padding:10px}
+ .ai-sidebar #aiPanel .row{align-items:stretch}
+ .ai-sidebar #aiPanel .row>*{min-width:0}
+ .ai-sidebar #aiPanel button{font-size:11px;padding:9px}
+ .ai-sidebar #aiPanel input,.ai-sidebar #aiPanel select{font-size:11px;padding:8px}
+ .ai-sidebar #aiPanel strong{font-size:12px}
+ .ai-sidebar #aiPanel .notice,.ai-sidebar #aiPanel small,.ai-sidebar #aiPanel label{font-size:10px}
+ @media(max-width:850px){.workspace-layout{grid-template-columns:minmax(0,1fr)}.ai-sidebar{position:relative;top:auto;max-height:none;overflow:visible;order:0}.workspace-main{order:1}}
+
 </style>
 </head>
 <body>
@@ -39,6 +57,42 @@
  <button data-jump="history" data-tab="history"><span class="nav-ico">◷</span>تاریخچه</button>
  <button data-jump="settings" data-tab="settings"><span class="nav-ico">⚙</span>تنظیمات</button>
 </nav>
+<div class="workspace-layout">
+ <aside class="ai-sidebar" aria-label="پنل موتورهای هوش مصنوعی">
+  <div class="ai-sidebar-heading"><span>✧</span><div><strong>موتورهای هوش مصنوعی</strong><small>پنل کنترل و پیش‌بینی</small></div></div>
+  <section class="card" id="aiPanel" style="margin-top:12px">
+ <div class="card" style="margin-bottom:12px;border-color:#32d49a">
+  <div class="row"><strong>هوش مصنوعی روی همین گوشی</strong><button class="secondary" id="checkPhoneAI">بررسی موتور محلی</button></div>
+  <div id="phoneAIStatus" class="empty">برای اجرای آفلاین، ابتدا راهنمای Termux را نصب و سرور محلی را اجرا کن.</div>
+  <label for="phoneAIUrl">نشانی موتور محلی</label>
+  <input id="phoneAIUrl" value="http://127.0.0.1:8080" inputmode="url" autocomplete="off">
+  <div class="row"><div><label for="phoneAIPrompt">پیام به مدل محلی Qwen</label><input id="phoneAIPrompt" maxlength="2000" placeholder="سؤال خود را بنویس…"></div><div style="flex:0 0 auto;align-self:end"><button id="askPhoneAI">ارسال</button></div></div>
+  <div id="phoneAIReply" class="empty">پاسخ مدل محلی اینجا نمایش داده می‌شود.</div>
+  <div class="notice">مدل زبانی کوچک روی گوشی اجرا می‌شود؛ برای اولین نصب اینترنت لازم است. پس از دانلود مدل، پاسخ‌گویی می‌تواند آفلاین باشد.</div>
+ </div>
+ <div class="card" style="margin-bottom:12px">
+  <strong>وضعیت Chronos-3 روی گوشی</strong>
+  <div id="phoneKronosStatus" class="empty">هنوز نسخه معتبر و آزمایش‌شده Chronos-3 برای اجرای مستقیم اندروید آماده نشده است. پیش‌بینی ساختگی نمایش داده نمی‌شود.</div>
+ </div>
+ <div class="row"><strong>موتورهای هوش مصنوعی محلی</strong><button class="secondary" id="checkAI">بررسی اتصال</button></div>
+ <div id="aiStatus" class="empty">Ollama و Chronos-3 هنوز به سرور خصوصی متصل نشده‌اند.</div>
+ <label for="aiToken">رمز دسترسی داشبورد هوش مصنوعی (از تنظیمات امن سرور)</label>
+ <input id="aiToken" type="password" autocomplete="off" placeholder="توکن شخصی HAMRAH">
+ <button class="secondary" id="saveAIToken">ذخیره روی همین مرورگر</button>
+ <div style="border-top:1px solid var(--line);margin:14px 0"></div>
+ <strong>گفت‌وگو با Ollama</strong>
+ <input id="aiPrompt" maxlength="4000" placeholder="سؤال تحلیلی خود را بنویس…">
+ <button id="askOllama">ارسال به مدل محلی</button>
+ <div id="ollamaReply" class="empty">پاسخ مدل اینجا نمایش داده می‌شود.</div>
+ <div style="border-top:1px solid var(--line);margin:14px 0"></div>
+ <strong>پیش‌بینی Chronos-3 از سرور خصوصی</strong>
+ <div class="row"><div><label for="kSymbol">نماد</label><select id="kSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div><div><label for="kInterval">بازه کندل</label><select id="kInterval"><option value="1h">۱ ساعت</option><option value="15m">۱۵ دقیقه</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div></div>
+ <button id="runKronos" class="secondary">اجرای پیش‌بینی آزمایشی</button>
+ <div id="kronosReply" class="empty">خروجی Chronos-3 صرفاً پیش‌بینی احتمالی قیمت بسته‌شدن است و سیگنال قطعی خرید/فروش نیست.</div>
+ <small class="muted">کلیدها و توکن‌ها را در کد سایت یا GitHub قرار نده. این نسخه فقط گفت‌وگو و پیش‌بینی پژوهشی دارد؛ معامله واقعی غیرفعال است.</small>
+</section>
+ </aside>
+ <main class="workspace-main">
 <section class="hero">
  <h2>مرکز فرماندهی هوشمند</h2>
  <p>پایش سه بازار، ثبت معاملات مجازی و ارزیابی استراتژی‌ها؛ بدون نیاز به سرمایه واقعی.</p>
@@ -94,37 +148,7 @@
 .multi-chart-meta{font-size:10px;color:var(--muted);min-height:18px}
 @media(max-width:650px){.multi-chart-grid{grid-template-columns:1fr}}
 </style>
-<section class="card" id="aiPanel" style="margin-top:12px">
- <div class="card" style="margin-bottom:12px;border-color:#32d49a">
-  <div class="row"><strong>هوش مصنوعی روی همین گوشی</strong><button class="secondary" id="checkPhoneAI">بررسی موتور محلی</button></div>
-  <div id="phoneAIStatus" class="empty">برای اجرای آفلاین، ابتدا راهنمای Termux را نصب و سرور محلی را اجرا کن.</div>
-  <label for="phoneAIUrl">نشانی موتور محلی</label>
-  <input id="phoneAIUrl" value="http://127.0.0.1:8080" inputmode="url" autocomplete="off">
-  <div class="row"><div><label for="phoneAIPrompt">پیام به مدل محلی Qwen</label><input id="phoneAIPrompt" maxlength="2000" placeholder="سؤال خود را بنویس…"></div><div style="flex:0 0 auto;align-self:end"><button id="askPhoneAI">ارسال</button></div></div>
-  <div id="phoneAIReply" class="empty">پاسخ مدل محلی اینجا نمایش داده می‌شود.</div>
-  <div class="notice">مدل زبانی کوچک روی گوشی اجرا می‌شود؛ برای اولین نصب اینترنت لازم است. پس از دانلود مدل، پاسخ‌گویی می‌تواند آفلاین باشد.</div>
- </div>
- <div class="card" style="margin-bottom:12px">
-  <strong>وضعیت Chronos-3 روی گوشی</strong>
-  <div id="phoneKronosStatus" class="empty">هنوز نسخه معتبر و آزمایش‌شده Chronos-3 برای اجرای مستقیم اندروید آماده نشده است. پیش‌بینی ساختگی نمایش داده نمی‌شود.</div>
- </div>
- <div class="row"><strong>موتورهای هوش مصنوعی محلی</strong><button class="secondary" id="checkAI">بررسی اتصال</button></div>
- <div id="aiStatus" class="empty">Ollama و Chronos-3 هنوز به سرور خصوصی متصل نشده‌اند.</div>
- <label for="aiToken">رمز دسترسی داشبورد هوش مصنوعی (از تنظیمات امن سرور)</label>
- <input id="aiToken" type="password" autocomplete="off" placeholder="توکن شخصی HAMRAH">
- <button class="secondary" id="saveAIToken">ذخیره روی همین مرورگر</button>
- <div style="border-top:1px solid var(--line);margin:14px 0"></div>
- <strong>گفت‌وگو با Ollama</strong>
- <input id="aiPrompt" maxlength="4000" placeholder="سؤال تحلیلی خود را بنویس…">
- <button id="askOllama">ارسال به مدل محلی</button>
- <div id="ollamaReply" class="empty">پاسخ مدل اینجا نمایش داده می‌شود.</div>
- <div style="border-top:1px solid var(--line);margin:14px 0"></div>
- <strong>پیش‌بینی Chronos-3 از سرور خصوصی</strong>
- <div class="row"><div><label for="kSymbol">نماد</label><select id="kSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div><div><label for="kInterval">بازه کندل</label><select id="kInterval"><option value="1h">۱ ساعت</option><option value="15m">۱۵ دقیقه</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div></div>
- <button id="runKronos" class="secondary">اجرای پیش‌بینی آزمایشی</button>
- <div id="kronosReply" class="empty">خروجی Chronos-3 صرفاً پیش‌بینی احتمالی قیمت بسته‌شدن است و سیگنال قطعی خرید/فروش نیست.</div>
- <small class="muted">کلیدها و توکن‌ها را در کد سایت یا GitHub قرار نده. این نسخه فقط گفت‌وگو و پیش‌بینی پژوهشی دارد؛ معامله واقعی غیرفعال است.</small>
-</section>
+
 <section class="card" id="researchMemoryPanel" style="margin-top:12px">
  <div class="row"><strong>دو عامل پایش دائمی و حافظه پژوهشی</strong><button class="secondary" id="refreshResearchMemory">به‌روزرسانی</button></div>
  <div id="watcherStatus" class="empty">وضعیت عامل‌های پایش پس از اتصال Worker نمایش داده می‌شود.</div>
@@ -208,6 +232,8 @@
  <div class="status"><span>معامله واقعی / API Key</span><b class="green">غیرفعال و پشتیبانی‌نشده</b></div>
  <p class="muted" style="font-size:11px">معاملات از API سرور خوانده می‌شوند. در سرویس فعلی SQLite روی فضای محلی Render است و تا زمان افزودن دیسک پایدار، ممکن است با راه‌اندازی مجدد یا انتشار مجدد سرور پاک شود؛ مرتب خروجی CSV بگیر.</p>
 </section>
+</main>
+</div>
 <div class="footer">HAMRAH AI TRADER · MVP 0.1 · فقط آموزش و معاملات کاغذی · بدون تضمین سود</div>
 </div>
 <script>
