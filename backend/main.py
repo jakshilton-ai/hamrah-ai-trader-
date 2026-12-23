@@ -297,7 +297,8 @@ async def market_item(client: httpx.AsyncClient, market: str, symbol: str, gette
     try:
         data = await getter(client)
         return {"market": market, "symbol": symbol, **data,
-                "status": "live", "updated_at": now_iso(), "error": None}    except Exception as exc:
+                "status": "live", "updated_at": now_iso(), "error": None}
+    except Exception as exc:
         return {"market": market, "symbol": symbol, "price": None, "quote": None,
                 "source": None, "status": "unavailable", "updated_at": now_iso(),
                 "error": str(exc)[:180]}
@@ -596,7 +597,8 @@ def research_memory(limit: int = 30, agent: str | None = None,
             item.pop("data_json", None)
         items.append(item)
     return {"items": items, "counts": {r["agent"]: r["total"] for r in counts},
-            "database": "postgresql" if USE_POSTGRES else "sqlite",            "as_of": now_iso()}
+            "database": "postgresql" if USE_POSTGRES else "sqlite",
+            "as_of": now_iso()}
 
 
 @app.get("/api/markets")
@@ -895,7 +897,8 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     macd_series = []
     for i in range(26, len(closes)+1):
         sample = closes[:i]
-        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))    macd_signal = _ema(macd_series[-30:], 9)
+        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))
+    macd_signal = _ema(macd_series[-30:], 9)
     macd_hist = macd_line - macd_signal
     avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
     volume_ratio = volumes[-1] / avg_volume if avg_volume > 0 else 1.0
