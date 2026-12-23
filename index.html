@@ -565,6 +565,19 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
    <small class="muted">حفاظت نسخه آزمایشی</small>
   </div>
  </div>
+ <div class="card" style="margin-top:14px;border-color:#39bfe8">
+  <div class="row"><strong>کیف پول آزمایشی HAMRAH</strong><button class="secondary" id="refreshWallet" type="button">به‌روزرسانی</button></div>
+  <div class="stats">
+   <div><div class="stat-label">موجودی کل</div><div class="stat-value" id="walletBalance">—</div></div>
+   <div><div class="stat-label">موجودی آزاد</div><div class="stat-value" id="walletAvailable">—</div></div>
+   <div><div class="stat-label">سود/زیان تحقق‌یافته</div><div class="stat-value" id="walletPnl">—</div></div>
+  </div>
+  <div class="status"><span>ریسک رزروشده معامله باز</span><b id="walletReserved">—</b></div>
+  <div class="status"><span>نوع کیف پول</span><b class="green">مجازی · VUNIT</b></div>
+  <div id="walletStatus" class="empty" role="status">در حال دریافت دفترکل امن از سرور…</div>
+  <div id="walletLedger" class="empty">دفترکل هنوز رویدادی ندارد.</div>
+  <small class="muted">موجودی آغازین ۱۰٬۰۰۰ واحد مجازی است؛ بدون واریز، برداشت، رمزارز واقعی یا اتصال صرافی. این واحدها ارزش پولی ندارند.</small>
+ </div>
 </section>
 <section id="newtrade" class="tab card hidden" style="margin-top:10px">
  <div class="card" style="margin-bottom:14px;border-color:#32d49a">
@@ -642,6 +655,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
 <script>
 const $=id=>document.getElementById(id);
 let trades=[];
+let paperWallet=null;
 let selected='Crypto';
 function render(){
  const closed=trades.filter(t=>t.status==='CLOSED');
@@ -668,6 +682,7 @@ async function loadPaperTrades(){
   if(!Array.isArray(d.items))throw new Error('پاسخ سرور فاقد فهرست معاملات است');
   trades=d.items;
   render();
+  loadPaperWallet();
   if(status)status.textContent='اتصال موفق · '+trades.length+' معامله از پایگاه داده سرور دریافت شد.';
  }catch(e){
   if(status)status.textContent='خطا در دریافت تاریخچه: '+String(e.message||e);
@@ -675,6 +690,28 @@ async function loadPaperTrades(){
  }
 }
 $('refreshHistory')?.addEventListener('click',loadPaperTrades);
+async function loadPaperWallet(){
+ const status=$('walletStatus');
+ try{
+  const r=await fetch(apiBase()+'/api/paper/wallet?ts='+Date.now(),{cache:'no-store',headers:hamrahHeaders()});
+  const d=await r.json();
+  if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'HTTP '+r.status);
+  paperWallet=d;
+  const fmt=v=>Number(v||0).toLocaleString('en-US',{maximumFractionDigits:4});
+  $('walletBalance').textContent=fmt(d.balance)+' VUNIT';
+  $('walletAvailable').textContent=fmt(d.available_balance)+' VUNIT';
+  $('walletPnl').textContent=(Number(d.realized_pnl)>0?'+':'')+fmt(d.realized_pnl)+' VUNIT';
+  $('walletPnl').className='stat-value '+(Number(d.realized_pnl)>=0?'green':'');
+  $('walletReserved').textContent=fmt(d.reserved_risk)+' VUNIT';
+  $('walletLedger').innerHTML=(d.entries||[]).length?d.entries.map(x=>'<div class="trade"><b>'+(Number(x.amount)>0?'+':'')+fmt(x.amount)+' VUNIT</b> · '+esc(x.description)+'<br><small class="muted">معامله '+esc(x.trade_id)+' · '+new Date(x.created_at).toLocaleString('fa-IR')+'</small></div>').join(''):'<div class="empty">هنوز سود یا زیان تحقق‌یافته‌ای ثبت نشده است.</div>';
+  if(status)status.textContent='دفترکل پایدار متصل · '+d.ledger_entries+' رویداد مالی · معاملات واقعی خاموش';
+  $('balance').textContent=fmt(d.balance);
+ }catch(e){
+  if(status)status.textContent='دریافت کیف پول ناموفق بود: '+String(e.message||e);
+ }
+}
+$('refreshWallet')?.addEventListener('click',loadPaperWallet);
+
 let strategyProposal=null;
 async function monitorPaperTrades(){
  const base=apiBase(),panel=$('paperMonitorStatus');
@@ -751,13 +788,13 @@ async function refreshMarkets(){
 $('saveApi').addEventListener('click',()=>{
  const base=apiBase();
  if(!/^https:\/\//i.test(base)){showApiState('نشانی باید با https:// شروع شود');return}
- localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();loadPaperTrades();
+ localStorage.setItem(API_KEY,base);showApiState('نشانی ذخیره شد؛ در حال اتصال…');refreshMarkets();loadPaperTrades();loadPaperWallet();
 });
 $('refreshMarkets').addEventListener('click',refreshMarkets);
 apiInput.value=DEFAULT_API_BASE;
 localStorage.setItem(API_KEY,DEFAULT_API_BASE);
 showApiState('در حال اتصال خودکار به سرور HAMRAH…');
-refreshMarkets();loadPaperTrades();
+refreshMarkets();loadPaperTrades();loadPaperWallet();
 setInterval(refreshMarkets,30000);
 const PHONE_AI_KEY='hamrah_phone_ai_url_v1';
 const phoneAIUrl=$('phoneAIUrl');
