@@ -1,6 +1,12 @@
 name: Deploy HAMRAH Cloudflare bridge
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'cloudflare-bridge/**'
+      - 'worker/cloudflare_relay.py'
+      - '.github/workflows/cloudflare-bridge.yml'
   pull_request:
     branches: [main]
     paths:
