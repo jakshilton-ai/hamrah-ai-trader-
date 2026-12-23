@@ -480,8 +480,27 @@ async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int
                 "source": source, "volume_type": volume_type, "count": len(candles)}
     except HTTPException:
         raise
+    except httpx.HTTPStatusError as exc:
+        # httpx.HTTPStatusError.__str__ is often empty; preserve provider status
+        # and a short response body so market-data outages are diagnosable.
+        body = (exc.response.text or "").strip().replace("\\n", " ")[:160]
+        detail = body or "empty provider response"
+        raise HTTPException(
+            502,
+            f"Could not retrieve historical candles: provider HTTP {exc.response.status_code}: {detail}",
+        )
+    except httpx.RequestError as exc:
+        detail = str(exc).strip()[:120] or "no additional detail"
+        raise HTTPException(
+            502,
+            f"Could not retrieve historical candles: network {type(exc).__name__}: {detail}",
+        )
     except Exception as exc:
-        raise HTTPException(502, f"Could not retrieve historical candles: {str(exc)[:160]}")
+        detail = str(exc).strip()[:160] or "no additional detail"
+        raise HTTPException(
+            502,
+            f"Could not retrieve historical candles: {type(exc).__name__}: {detail}",
+        )
 @app.get("/api/risk/config")
 def risk_config(x_hamrah_token: str | None = Header(default=None)):
     authorize_dashboard(x_hamrah_token)
