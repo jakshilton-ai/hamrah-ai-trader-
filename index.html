@@ -1004,7 +1004,9 @@ render();
    const agentLines='\\nاجماع ۸ عامل HAMRAH: '+(ma.decision||'wait')+' · '+(ma.approved?'تأیید':'عدم تأیید')+
     '\\nآرا: '+votes.map(v=>v.agent+':'+v.decision).join(' | ')+
     '\\nدروازه ریسک: '+(ma.risk_gate&&ma.risk_gate.passed?'عبور':'عدم عبور');
-   const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+agentLines;
+   const dq=d.data_quality||{};
+   const qualityLine='\\nکیفیت داده: '+(dq.score??'—')+'/100 · کندل معتبر: '+(dq.valid_count??'—')+'/'+(dq.count??'—')+' · شکاف: '+(dq.gap_count??'—')+' · منبع: '+(d.data_source||'—');
+   const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+qualityLine+agentLines;
    if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
    $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
    result.textContent=lines+'\\nحد ضرر: '+d.stop_loss+' · هدف سود: '+d.take_profit+' · حجم: '+d.size+' · ریسک برآوردی: '+(d.risk_amount??'-')+'\\nاکنون دکمه تأیید و ثبت معامله مجازی را بزن.';
