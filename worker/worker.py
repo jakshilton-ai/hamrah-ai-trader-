@@ -174,6 +174,9 @@ async def forecast(payload: ForecastRequest, authorization: str | None = Header(
             id_column="item_id",
             timestamp_column="timestamp",
             target="target",
+            # Use the known candle interval instead of relying on pandas
+            # to infer it from market-session timestamps.
+            freq=f"{payload.interval_minutes}min",
         )
         median_col = next((c for c in prediction.columns if str(c) in ("0.5", "0.50")), None)
         if median_col is None:
