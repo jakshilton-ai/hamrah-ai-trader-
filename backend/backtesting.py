@@ -89,7 +89,7 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
     if not 0.20 <= test_fraction <= 0.40:
         raise ValueError("test_fraction must be between 0.20 and 0.40")
     split_index = int(len(candles) * (1.0 - test_fraction))
-    minimum_test = max(30, slow + 2)
+    minimum_test = 30
     if split_index < slow + 1 or len(candles) - split_index < minimum_test:
         raise ValueError("Not enough candles for the requested chronological holdout")
     result = run_ema_backtest(
