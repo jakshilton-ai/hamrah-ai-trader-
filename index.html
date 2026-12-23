@@ -81,6 +81,7 @@ body.owner-authenticated .owner-gate{display:none}
  const error=document.getElementById('ownerLoginError');
  const api='https://hamrah-ai-trader-api.onrender.com';
  const originalFetch=window.fetch.bind(window);
+ try{localStorage.removeItem('hamrah_ai_dashboard_token_v1');}catch(_){}
  window.fetch=function(input,init){
   const url=typeof input==='string'?input:(input&&input.url)||'';
   if(url.includes('/api/')){
