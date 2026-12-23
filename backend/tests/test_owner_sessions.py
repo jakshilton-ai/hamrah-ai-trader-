@@ -55,6 +55,16 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         protected = await self.client.get("/api/owner/memory")
         self.assertEqual(protected.status_code, 200, protected.text)
 
+    async def test_dashboard_is_served_from_api_origin(self):
+        dashboard = await self.client.get("/")
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn("HAMRAH PRIME", dashboard.text)
+        self.assertEqual(dashboard.headers.get("cache-control"), "no-store")
+
+        manifest = await self.client.get("/manifest.webmanifest")
+        self.assertEqual(manifest.status_code, 200)
+        self.assertIn("application/manifest+json", manifest.headers.get("content-type", ""))
+
     async def test_wrong_owner_key_cannot_create_session(self):
         response = await self.client.post(
             "/api/auth/session",
