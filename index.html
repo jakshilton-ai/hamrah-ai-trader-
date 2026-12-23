@@ -575,6 +575,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
   <div class="status"><span>ریسک رزروشده معامله باز</span><b id="walletReserved">—</b></div>
   <div class="status"><span>نوع کیف پول</span><b class="green">مجازی · VUNIT</b></div>
   <div id="walletStatus" class="empty" role="status">در حال دریافت دفترکل امن از سرور…</div>
+  <div id="walletLedger" class="empty">دفترکل هنوز رویدادی ندارد.</div>
   <small class="muted">موجودی آغازین ۱۰٬۰۰۰ واحد مجازی است؛ بدون واریز، برداشت، رمزارز واقعی یا اتصال صرافی. این واحدها ارزش پولی ندارند.</small>
  </div>
 </section>
@@ -681,6 +682,7 @@ async function loadPaperTrades(){
   if(!Array.isArray(d.items))throw new Error('پاسخ سرور فاقد فهرست معاملات است');
   trades=d.items;
   render();
+  loadPaperWallet();
   if(status)status.textContent='اتصال موفق · '+trades.length+' معامله از پایگاه داده سرور دریافت شد.';
  }catch(e){
   if(status)status.textContent='خطا در دریافت تاریخچه: '+String(e.message||e);
@@ -701,6 +703,7 @@ async function loadPaperWallet(){
   $('walletPnl').textContent=(Number(d.realized_pnl)>0?'+':'')+fmt(d.realized_pnl)+' VUNIT';
   $('walletPnl').className='stat-value '+(Number(d.realized_pnl)>=0?'green':'');
   $('walletReserved').textContent=fmt(d.reserved_risk)+' VUNIT';
+  $('walletLedger').innerHTML=(d.entries||[]).length?d.entries.map(x=>'<div class="trade"><b>'+(Number(x.amount)>0?'+':'')+fmt(x.amount)+' VUNIT</b> · '+esc(x.description)+'<br><small class="muted">معامله '+esc(x.trade_id)+' · '+new Date(x.created_at).toLocaleString('fa-IR')+'</small></div>').join(''):'<div class="empty">هنوز سود یا زیان تحقق‌یافته‌ای ثبت نشده است.</div>';
   if(status)status.textContent='دفترکل پایدار متصل · '+d.ledger_entries+' رویداد مالی · معاملات واقعی خاموش';
   $('balance').textContent=fmt(d.balance);
  }catch(e){
