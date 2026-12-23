@@ -372,10 +372,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
 document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden');if(btn.dataset.tab==='history')loadPaperTrades()}));
  document.querySelectorAll('[data-jump]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.main-nav [data-jump]').forEach(x=>x.classList.remove('active'));btn.classList.add('active');const target=$(btn.dataset.jump);if(target){setTimeout(()=>target.scrollIntoView({behavior:'smooth',block:'start'}),30)}}));
-function hamrahHeaders(extra={}) {
- const token=(($('aiToken')&&$('aiToken').value)||'').trim()||localStorage.getItem('hamrah_ai_dashboard_token_v1')||'';
- return {...extra,'X-Hamrah-Token':token};
-}
+function hamrahHeaders(extra={}) { return {...extra}; }
 async function loadPaperTrades(){
  const base=apiBase()||DEFAULT_API_BASE;
  const status=$('historyStatus');
@@ -504,11 +501,8 @@ $('askPhoneAI').addEventListener('click',async()=>{
   $('phoneAIReply').textContent=d.choices?.[0]?.message?.content||'پاسخ خالی دریافت شد.';
  }catch(e){$('phoneAIReply').textContent='خطا در ارتباط با مدل محلی: '+String(e.message||e)}
 });
-const AI_TOKEN_KEY='hamrah_ai_dashboard_token_v1';
-const aiTokenInput=$('aiToken');
-aiTokenInput.value=localStorage.getItem(AI_TOKEN_KEY)||'';
-$('saveAIToken').addEventListener('click',()=>{localStorage.setItem(AI_TOKEN_KEY,aiTokenInput.value.trim());$('aiStatus').textContent='توکن به‌صورت پایدار در همین مرورگر ذخیره شد.'});
-function aiHeaders(){return {'Content-Type':'application/json','X-Hamrah-Token':aiTokenInput.value.trim()||localStorage.getItem(AI_TOKEN_KEY)||''}}
+const aiTokenInput=$('aiToken'); aiTokenInput.value=''; aiTokenInput.disabled=true; $('saveAIToken').disabled=true; $('saveAIToken').textContent='نشست امن فعال است';
+function aiHeaders(){return {'Content-Type':'application/json'}}
 async function checkAI(){
  const base=apiBase(); if(!base){$('aiStatus').textContent='ابتدا نشانی API را در بخش اتصال بازار ذخیره کن.';return}
  const button=$('checkAI');
