@@ -1004,8 +1004,12 @@ render();
    const agentLines='\\nاجماع ۸ عامل HAMRAH: '+(ma.decision||'wait')+' · '+(ma.approved?'تأیید':'عدم تأیید')+
     '\\nآرا: '+votes.map(v=>v.agent+':'+v.decision).join(' | ')+
     '\\nدروازه ریسک: '+(ma.risk_gate&&ma.risk_gate.passed?'عبور':'عدم عبور');
+   const mtf=d.multi_timeframe||{}, mtfFrames=mtf.timeframes||{};
+   const mtfNames={"15m":"۱۵ دقیقه","1h":"۱ ساعت","4h":"۴ ساعت","1d":"روزانه"};
+   const mtfDetails=Object.entries(mtfFrames).map(([frame,item])=>(mtfNames[frame]||frame)+': '+(item.bias==='bullish'?'صعودی':item.bias==='bearish'?'نزولی':item.bias==='neutral'?'خنثی':item.bias==='unavailable'?'داده موجود نیست':'داده نامعتبر')+' · '+(item.aligned?'همسو':'ناهمسو')).join(' | ');
+   const mtfLine='\\nتأیید چندبازه‌ای: '+(mtf.status==='confirmed'?'تأیید شد':mtf.status==='blocked_conflict'?'رد به‌دلیل تعارض روند':mtf.status==='blocked_data_unavailable'?'مسدود؛ داده تایم‌فریم بالاتر ناقص است':mtf.status==='not_applicable'?'نیازی نیست':'بررسی نشده')+(mtfDetails?'\\nجزئیات روندها: '+mtfDetails:'')+(mtf.reason?'\\nدلیل: '+mtf.reason:'');
    const dq=d.data_quality||{};
-   const qualityLine='\\nکیفیت داده: '+(dq.score??'—')+'/100 · کندل معتبر: '+(dq.valid_count??'—')+'/'+(dq.count??'—')+' · شکاف: '+(dq.gap_count??'—')+' · منبع: '+(d.data_source||'—');
+   const qualityLine='\\nکیفیت داده: '+(dq.score??'—')+'/100 · کندل معتبر: '+(dq.valid_count??'—')+'/'+(dq.count??'—')+' · شکاف: '+(dq.gap_count??'—')+' · منبع: '+(d.data_source||'—')+mtfLine;
    const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+qualityLine+agentLines;
    if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
    $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
