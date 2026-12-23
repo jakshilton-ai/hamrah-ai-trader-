@@ -383,8 +383,8 @@ async def markets():
 @app.get("/api/markets/klines")
 async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int = 128):
     allowed_symbols = KRAKEN_PAIRS
-    yahoo_symbols = {"XAGUSD": "XAGUSD=X", "GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
-    biquote_symbols = {"XAUUSD", "EURUSD"}
+    yahoo_symbols = {"GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
+    biquote_symbols = {"XAUUSD", "XAGUSD", "EURUSD"}
     kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
 
     if symbol not in {**allowed_symbols, **yahoo_symbols} and symbol not in biquote_symbols:
