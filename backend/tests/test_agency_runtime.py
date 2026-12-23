@@ -40,10 +40,18 @@ class AgencyRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["recommendation"], "wait")
         self.assertEqual(result["agents_abstained"], 1)
 
-    async def test_oversized_evidence_is_rejected(self):
-        result = await run_agency_review({"observations": {"blob": "x" * 13000}})
-        self.assertEqual(result["status"], "rejected")
-        self.assertEqual(result["recommendation"], "wait")
+    async def test_oversized_irrelevant_evidence_is_compacted_before_worker_call(self):
+        async def fake_call(path, payload):
+            self.assertEqual(path, "/ollama/chat")
+            self.assertLessEqual(len(payload["message"]), 4000)
+            self.assertNotIn("blob", payload["message"])
+            return {"response": '{"status":"ok","findings":["bounded evidence"],"risks":[],"confidence":0.7,"summary":"reviewed"}'}
+
+        with patch("agency_runtime.call_worker", new=AsyncMock(side_effect=fake_call)) as mocked:
+            result = await run_agency_review({"observations": {"blob": "x" * 13000}})
+        self.assertEqual(mocked.await_count, 3)
+        self.assertEqual(result["agents_ok"], 3)
+        self.assertEqual(result["recommendation"], "research_only")
 
 
 if __name__ == "__main__":
