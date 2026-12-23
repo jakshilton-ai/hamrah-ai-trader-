@@ -1117,7 +1117,7 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.old_cache = (mw._OWNER_CONTEXT_CACHE, mw._OWNER_CONTEXT_CACHE_AT)
         mw._OWNER_CONTEXT_CACHE = ""
-        mw._OWNER_CONTEXT_CACHE_AT = 0.0
+        mw._OWNER_CONTEXT_CACHE_AT = -1_000_000_000.0
 
     async def asyncTearDown(self):
         mw._OWNER_CONTEXT_CACHE, mw._OWNER_CONTEXT_CACHE_AT = self.old_cache
