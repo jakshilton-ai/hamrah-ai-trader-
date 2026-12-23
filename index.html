@@ -1313,7 +1313,7 @@ document.addEventListener('click', async (event) => {
   try{
    const base=(typeof apiBase==='function'?apiBase():'https://hamrah-ai-trader-api.onrender.com').replace(/\/+$/,'');
    const response=await fetch(base+'/api/research/backtest',{
-    method:'POST',cache:'no-store',
+    method:'POST',cache:'no-store',credentials:'include',
     headers:hamrahHeaders({'Content-Type':'application/json'}),
     body:JSON.stringify({symbol:byId('backtestSymbol').value,interval:byId('backtestInterval').value,
      fast_ema:fast,slow_ema:slow,fee_bps:fee,slippage_bps:slippage,max_hold_bars:hold})
