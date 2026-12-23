@@ -394,7 +394,7 @@ class HttpOnlyOwnerSessionTests(unittest.IsolatedAsyncioTestCase):
         set_cookie = login.headers.get("set-cookie", "").lower()
         self.assertIn("httponly", set_cookie)
         self.assertIn("secure", set_cookie)
-        self.assertIn("samesite=strict", set_cookie)
+        self.assertIn("samesite=none", set_cookie)
 
         config = await self.client.get("/api/risk/config")
         self.assertEqual(config.status_code, 200, config.text)
