@@ -165,6 +165,18 @@
 #scanMarketsResultTop .scan-diagnostics{padding:12px;border:1px solid #66512b;border-radius:11px;background:#302819;font-size:11px;line-height:1.9;overflow-wrap:anywhere}
 #scanMarketsResultTop .scan-note{font-size:11px;color:var(--muted);text-align:center;padding:8px}
 @media(max-width:600px){#scanMarketsResultTop .scan-summary{grid-template-columns:1fr}#scanMarketsResultTop th,#scanMarketsResultTop td{padding:10px 8px}}
+#scanMarketsResultTop .scan-review{padding:13px;border:1px solid #66512b;border-radius:12px;background:#211f1a}
+#scanMarketsResultTop .scan-review-title,#scanMarketsResultTop .scan-review-agent-head{display:flex;justify-content:space-between;align-items:center;gap:9px;flex-wrap:wrap}
+#scanMarketsResultTop .scan-review-title{font-size:13px}
+#scanMarketsResultTop .scan-review p{font-size:12px;line-height:1.9;margin:9px 0;color:#f1dfb6}
+#scanMarketsResultTop .scan-review-meta{font-size:11px;color:var(--muted);padding-top:8px;border-top:1px solid #55472c}
+#scanMarketsResultTop .scan-review-agents{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:10px}
+#scanMarketsResultTop .scan-review-agent{min-width:0;padding:10px;border:1px solid #55472c;border-radius:10px;background:#171d24}
+#scanMarketsResultTop .scan-review-agent-head b{font-size:11px}
+#scanMarketsResultTop .scan-review-detail,#scanMarketsResultTop .scan-review-agent li{font-size:11px;line-height:1.8;overflow-wrap:anywhere;color:#d5deea;margin-top:7px}
+#scanMarketsResultTop .scan-review-agent ul{padding-right:17px;margin:5px 0}
+@media(max-width:700px){#scanMarketsResultTop .scan-review-agents{grid-template-columns:1fr}}
+
 </style>
 <section class="card" id="oneShotResearchPanel" style="margin-top:12px;border-color:#69a9ff">
  <div class="row"><strong>اسکن پژوهشی چهار بازار</strong><button id="scanMarketsOnlyTop" class="secondary">اجرای اسکن یک‌باره</button></div>
@@ -791,8 +803,34 @@ document.addEventListener('click', async (event) => {
   if(sel.diagnostic)diagLines.push('تشخیص انتخاب Ollama: '+sel.diagnostic);
   if(diag.ollama_error)diagLines.push('خطای Ollama: '+diag.ollama_error);
   (diag.chronos_failures||[]).forEach(x=>diagLines.push('خطای Chronos '+(x.symbol||'')+': '+(x.error||x.message||JSON.stringify(x))));
+  (d.failures||[]).forEach(x=>diagLines.push('خطای تحلیل '+(x.symbol||'')+': '+(x.error||'نامشخص')));
   const modeLabel=sel.mode==='ollama_ai'?'انتخاب هوش مصنوعی Ollama':sel.mode==='rules_fallback'?'رتبه‌بندی جایگزین قاعده‌محور':sel.mode==='no_eligible_candidate'?'هیچ فرصت مجازی یافت نشد':(sel.mode||'نامشخص');
-  out.innerHTML='<div class="scan-report"><div class="scan-report-head"><strong>گزارش پژوهشی بازارها</strong><span class="scan-report-time">زمان تحلیل: '+esc(d.as_of||'—')+'</span></div><div class="scan-table-wrap"><table><thead><tr><th>بازار</th><th>سیگنال</th><th>اطمینان</th><th>اجماع ۸ عامل</th><th>پیش‌بینی Chronos-3</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">داده‌ای دریافت نشد</td></tr>')+'</tbody></table></div><div class="scan-summary"><div class="scan-summary-card"><b>موتور انتخاب</b><span>'+esc(modeLabel)+'</span><span>'+esc(sel.summary||'توضیحی ارائه نشده')+'</span></div><div class="scan-summary-card"><b>بازبینی پژوهشی</b><span>'+esc(agency.status||'اجرا نشد')+' · '+esc(agency.recommendation||'wait')+'</span></div></div>'+(diagLines.length?'<div class="scan-diagnostics"><b>جزئیات فنی برای عیب‌یابی</b><br>'+diagLines.map(esc).join('<br>')+'</div>':'<div class="scan-note">جزئیات فنی از سرور دریافت نشد؛ ممکن است نسخه Backend هنوز به‌روزرسانی نشده باشد.</div>')+'<div class="scan-note">این گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.</div></div>';
+  const agencyStatus=agency.status==='review_complete'?'بازبینی کامل شد':agency.status==='partial_review'?'بازبینی ناقص · توقف ایمن':agency.status==='not_run'?'بازبینی اجرا نشد':agency.status==='unavailable'?'بازبینی در دسترس نیست':(agency.status||'نامشخص');
+  const agencyAgents=Array.isArray(agency.agents)?agency.agents:[];
+  const roleLabels={investment_researcher:'پژوهشگر سرمایه‌گذاری',financial_analyst:'تحلیلگر مالی',reality_checker:'راستی‌آزمای مستقل'};
+  const agentCards=agencyAgents.map(a=>{
+   const ok=a.status==='ok',role=roleLabels[a.role]||a.role||'عامل بازبین';
+   const error=a.error==='invalid_structured_output'?'پاسخ ساختاریافته معتبر از مدل دریافت نشد.':(a.error||'');
+   const details=[...(Array.isArray(a.findings)?a.findings:[]),...(Array.isArray(a.risks)?a.risks:[])].slice(0,4);
+   return '<div class="scan-review-agent"><div class="scan-review-agent-head"><b>'+esc(role)+'</b><span class="scan-pill '+(ok?'scan-good':'scan-warn')+'">'+(ok?'پاسخ معتبر':'عدم تأیید / انصراف')+'</span></div>'+
+    (error?'<div class="scan-review-detail">'+esc(error)+'</div>':'')+
+    (a.summary?'<div class="scan-review-detail">'+esc(a.summary)+'</div>':'')+
+    (details.length?'<ul>'+details.map(v=>'<li>'+esc(v)+'</li>').join('')+'</ul>':'')+
+    (!error&&!a.summary&&!details.length?'<div class="scan-review-detail">'+(ok?'پاسخ ثبت شد؛ جزئیات تکمیلی ارائه نشده.':'این عامل نتوانست بازبینی قابل اتکا ارائه کند.')+'</div>':'')+'</div>';
+  }).join('');
+  const reviewReason=agency.status==='partial_review'
+   ? 'حداقل یکی از سه بازبین پاسخ معتبر نداده است؛ تا تکمیل بازبینی، پیشنهاد در وضعیت انتظار می‌ماند.'
+   : agency.status==='not_run'
+    ? 'بازبینی اجرا نشد؛ معمولاً فرصت عبورکرده از فیلتر ریسک یا اتصال Ollama در دسترس نبوده است.'
+    : agency.status==='unavailable'
+     ? 'اجرای بازبینی با خطا متوقف شد؛ جزئیات در گزارش فنی آمده است.'
+     : agency.status==='review_complete'
+      ? 'هر سه بازبین پاسخ معتبر داده‌اند؛ این وضعیت به‌تنهایی مجوز معامله نیست.'
+      : (agency.reason||'علت مشخصی از سرور دریافت نشد.');
+  const reviewHtml='<section class="scan-review"><div class="scan-review-title"><b>علت تصمیم بازبینی</b><span class="scan-pill '+(agency.status==='review_complete'?'scan-good':'scan-warn')+'">'+esc(agencyStatus)+'</span></div><p>'+esc(reviewReason)+'</p>'+
+   '<div class="scan-review-meta">بازبین‌های پاسخ‌داده: '+esc(agency.agents_ok??'—')+' از ۳ · انصراف/خطا: '+esc(agency.agents_abstained??'—')+' · تصمیم: '+esc(agency.recommendation||'wait')+'</div>'+
+   (agentCards?'<div class="scan-review-agents">'+agentCards+'</div>':'<div class="scan-review-detail">جزئیات بازبین‌ها در پاسخ سرور موجود نیست. '+esc(agency.reason||'')+'</div>')+'</section>';
+  out.innerHTML='<div class="scan-report"><div class="scan-report-head"><strong>گزارش پژوهشی بازارها</strong><span class="scan-report-time">زمان تحلیل: '+esc(d.as_of||'—')+'</span></div><div class="scan-table-wrap"><table><thead><tr><th>بازار</th><th>سیگنال</th><th>اطمینان</th><th>اجماع ۸ عامل</th><th>پیش‌بینی Chronos-3</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">داده‌ای دریافت نشد</td></tr>')+'</tbody></table></div><div class="scan-summary"><div class="scan-summary-card"><b>موتور انتخاب</b><span>'+esc(modeLabel)+'</span><span>'+esc(sel.summary||'توضیحی ارائه نشده')+'</span></div><div class="scan-summary-card"><b>بازبینی پژوهشی</b><span>'+esc(agencyStatus)+' · '+esc(agency.recommendation||'wait')+'</span><span>'+esc(reviewReason)+'</span></div></div>'+reviewHtml+(diagLines.length?'<div class="scan-diagnostics"><b>جزئیات فنی برای عیب‌یابی</b><br>'+diagLines.map(esc).join('<br>')+'</div>':'<div class="scan-note">خطای فنی ثبت‌شده‌ای از سرور دریافت نشد.</div>')+'<div class="scan-note">این گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.</div></div>';
  }catch(e){
   out.textContent='اسکن اجرا نشد: '+String(e.message||e)+'\\nاگر خطا 401 بود، توکن داشبورد در مرورگر معتبر نیست؛ آن را برای کسی ارسال نکن.';
  }finally{btn.disabled=false;}
