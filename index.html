@@ -1311,7 +1311,7 @@ document.addEventListener('click', async (event) => {
   }
   button.disabled=true;out.textContent='در حال دریافت کندل‌ها، بررسی کیفیت داده و اجرای بک‌تست…';
   try{
-   const base=(typeof apiBase==='function'?apiBase():'https://hamrah-ai-trader-api.onrender.com').replace(/\\/+$/,'');
+   const base=(typeof apiBase==='function'?apiBase():'https://hamrah-ai-trader-api.onrender.com').replace(/\/+$/,'');
    const response=await fetch(base+'/api/research/backtest',{
     method:'POST',cache:'no-store',
     headers:hamrahHeaders({'Content-Type':'application/json'}),
@@ -1331,7 +1331,7 @@ document.addEventListener('click', async (event) => {
     'هزینه رفت‌وبرگشت فرضی: '+(data.assumptions?.round_trip_cost_bps??'—')+' bps',
     'موتور: '+(data.engine||'—'),
     data.notice||''
-   ].join('\\n');
+   ].join('\n');
   }catch(error){out.textContent='بک‌تست اجرا نشد: '+String(error.message||error);}
   finally{button.disabled=false;}
  });
