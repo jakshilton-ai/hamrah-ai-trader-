@@ -141,6 +141,11 @@
  <h4 class="section-title">جفت‌ارزهای فارکس</h4><div id="forexCharts" class="multi-chart-grid"></div>
  <small class="muted">منابع: Kraken برای کریپتو، Gold-API برای قیمت فلزات، Yahoo Finance برای کندل فلزات و فارکس، ExchangeRate-API برای نرخ‌های مرجع فارکس. این داده‌ها برای پژوهش‌اند و ممکن است تأخیر داشته باشند.</small>
 </section>
+<section class="card" id="oneShotResearchPanel" style="margin-top:12px;border-color:#69a9ff">
+ <div class="row"><strong>اسکن پژوهشی چهار بازار</strong><button id="scanMarketsOnlyTop" class="secondary">اجرای اسکن یک‌باره</button></div>
+ <small class="muted">تحلیل BTC، ETH، طلا و EUR/USD با Ollama و Chronos-3؛ فقط گزارش پژوهشی است و هیچ معامله‌ای باز نمی‌کند.</small>
+ <div id="scanMarketsResultTop" class="empty">برای شروع، دکمه «اجرای اسکن یک‌باره» را بزن.</div>
+</section>
 <style>
 .multi-chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .multi-chart-card{background:#091625;border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
@@ -690,8 +695,8 @@ render();
 <script>
 /* One-shot research scan: no paper trade is opened and no recurring loop is started. */
 (function(){
- const btn=document.getElementById('scanMarketsOnly');
- const out=document.getElementById('scanMarketsResult');
+ const btn=document.getElementById('scanMarketsOnlyTop');
+ const out=document.getElementById('scanMarketsResultTop');
  if(!btn||!out)return;
  const base=()=>((document.getElementById('apiBase')?.value||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
  btn.addEventListener('click',async()=>{
