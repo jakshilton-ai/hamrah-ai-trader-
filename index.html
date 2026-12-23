@@ -717,7 +717,7 @@ document.addEventListener('click', async (event) => {
    return (x.symbol||x.scan_symbol)+' | سیگنال: '+(x.signal||'wait')+' | اطمینان: '+(x.confidence??'—')+'٪ | اجماع ۸ عامل: '+((x.multi_agent&&x.multi_agent.approved)?'تأیید':'عدم تأیید')+' | Chronos-3: '+(k.status==='forecast_ready'?(k.direction==='up'?'صعودی':k.direction==='down'?'نزولی':'خنثی')+' ('+change+')':(k.status||'ناموجود'));
   });
   const sel=d.selection||{},agency=d.agency_review||{};
-  out.textContent='زمان تحلیل: '+(d.as_of||'—')+'\\n'+lines.join('\\n')+'\\n\\nانتخاب Ollama: '+(sel.mode||'نامشخص')+' · '+(sel.summary||'')+'\\nبازبینی پژوهشی: '+(agency.status||'اجرا نشد')+' · '+(agency.recommendation||'wait')+'\\n\\nاین گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.';
+  const diag=d.diagnostics||{}; const diagLines=[]; if(sel.diagnostic)diagLines.push('تشخیص انتخاب Ollama: '+sel.diagnostic); if(diag.ollama_error)diagLines.push('خطای Ollama: '+diag.ollama_error); (diag.chronos_failures||[]).forEach(x=>diagLines.push('خطای Chronos '+(x.symbol||'')+': '+(x.error||x.message||JSON.stringify(x)))); out.textContent='زمان تحلیل: '+(d.as_of||'—')+'\\n'+lines.join('\\n')+'\\n\\nانتخاب Ollama: '+(sel.mode||'نامشخص')+' · '+(sel.summary||'')+'\\nبازبینی پژوهشی: '+(agency.status||'اجرا نشد')+' · '+(agency.recommendation||'wait')+(diagLines.length?'\\n\\nجزئیات فنی برای عیب‌یابی:\\n'+diagLines.join('\\n'):'\\n\\nجزئیات فنی از سرور دریافت نشد؛ احتمالاً نسخه Backend هنوز به‌روزرسانی نشده است.')+'\\n\\nاین گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.';
  }catch(e){
   out.textContent='اسکن اجرا نشد: '+String(e.message||e)+'\\nاگر خطا 401 بود، توکن داشبورد در مرورگر معتبر نیست؛ آن را برای کسی ارسال نکن.';
  }finally{btn.disabled=false;}
