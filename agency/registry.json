@@ -6,7 +6,7 @@
     "url": "https://github.com/msitarzewski/agency-agents",
     "license": "MIT"
   },
-  "runtime_status": "prompt_library_only",
+  "runtime_status": "partial_runtime_three_specialists",
   "enabled_by_default": false,
   "execution_policy": {
     "paper_trading_only": true,
@@ -19,15 +19,82 @@
     "abstain_on_missing_or_conflicting_evidence": true
   },
   "agents": [
-    {"id":"orchestrator","file":"prompts/orchestrator.md","source_role":"Agents Orchestrator","class":"coordination","default_enabled":false},
-    {"id":"multi-agent-architect","file":"prompts/multi-agent-architect.md","source_role":"Multi-Agent Systems Architect","class":"architecture","default_enabled":false},
-    {"id":"investment-researcher","file":"prompts/investment-researcher.md","source_role":"Investment Researcher","class":"research","default_enabled":false},
-    {"id":"financial-analyst","file":"prompts/financial-analyst.md","source_role":"Financial Analyst","class":"analysis","default_enabled":false},
-    {"id":"data-engineer","file":"prompts/data-engineer.md","source_role":"Data Engineer","class":"data_quality","default_enabled":false},
-    {"id":"ai-engineer","file":"prompts/ai-engineer.md","source_role":"AI Engineer","class":"model_governance","default_enabled":false},
-    {"id":"security-architect","file":"prompts/security-architect.md","source_role":"Security Architect","class":"security","default_enabled":false},
-    {"id":"model-qa","file":"prompts/model-qa.md","source_role":"Model QA Specialist","class":"evaluation","default_enabled":false},
-    {"id":"reality-checker","file":"prompts/reality-checker.md","source_role":"Reality Checker","class":"independent_review","default_enabled":false}
+    {
+      "id": "orchestrator",
+      "file": "prompts/orchestrator.md",
+      "source_role": "Agents Orchestrator",
+      "class": "coordination",
+      "default_enabled": false
+    },
+    {
+      "id": "multi-agent-architect",
+      "file": "prompts/multi-agent-architect.md",
+      "source_role": "Multi-Agent Systems Architect",
+      "class": "architecture",
+      "default_enabled": false
+    },
+    {
+      "id": "investment-researcher",
+      "file": "prompts/investment-researcher.md",
+      "source_role": "Investment Researcher",
+      "class": "research",
+      "default_enabled": false
+    },
+    {
+      "id": "financial-analyst",
+      "file": "prompts/financial-analyst.md",
+      "source_role": "Financial Analyst",
+      "class": "analysis",
+      "default_enabled": false
+    },
+    {
+      "id": "data-engineer",
+      "file": "prompts/data-engineer.md",
+      "source_role": "Data Engineer",
+      "class": "data_quality",
+      "default_enabled": false
+    },
+    {
+      "id": "ai-engineer",
+      "file": "prompts/ai-engineer.md",
+      "source_role": "AI Engineer",
+      "class": "model_governance",
+      "default_enabled": false
+    },
+    {
+      "id": "security-architect",
+      "file": "prompts/security-architect.md",
+      "source_role": "Security Architect",
+      "class": "security",
+      "default_enabled": false
+    },
+    {
+      "id": "model-qa",
+      "file": "prompts/model-qa.md",
+      "source_role": "Model QA Specialist",
+      "class": "evaluation",
+      "default_enabled": false
+    },
+    {
+      "id": "reality-checker",
+      "file": "prompts/reality-checker.md",
+      "source_role": "Reality Checker",
+      "class": "independent_review",
+      "default_enabled": false
+    }
   ],
-  "integration_note": "These are prompt specifications only. A runtime adapter, model routing, structured output validation, trace logging and tests are required before activation."
-}
+  "integration_note": "Only the three active roles listed in runtime are invoked by the current backend runtime. Other entries remain prompt specifications and are not autonomous agents.",
+  "runtime": {
+    "module": "backend/agency_runtime.py",
+    "active_roles": [
+      "investment_researcher",
+      "financial_analyst",
+      "reality_checker"
+    ],
+    "model_topology": "three_separate_prompt_runs_on_same_configured_ollama_model",
+    "output_validation": "bounded JSON parsing; malformed or failed specialist forces wait",
+    "tools_enabled": false,
+    "trading_authority": false,
+    "remaining_roles": "prompt_library_only"
+  }
+}\n
