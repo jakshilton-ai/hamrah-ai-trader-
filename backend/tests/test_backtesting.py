@@ -1,0 +1,44 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from backtesting import run_ema_backtest
+
+class BacktestTests(unittest.TestCase):
+    def candles(self, count=180):
+        start=datetime(2025,1,1,tzinfo=timezone.utc)
+        rows=[]
+        for i in range(count):
+            # Deterministic rising and falling regimes exercise both crossover directions.
+            trend = (i*0.25 if i < 80 else 20-(i-80)*0.18 if i < 140 else 9.2+(i-140)*0.3)
+            p=100+trend
+            rows.append({"timestamp":(start+timedelta(hours=i)).isoformat(),
+                         "open":p,"high":p+1,"low":p-1,"close":p+0.1})
+        return rows
+
+    def test_next_bar_backtest_returns_metrics_and_costs(self):
+        result=run_ema_backtest(self.candles(),fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        self.assertEqual(result["engine"],"HAMRAH-EMA-CROSSOVER-RESEARCH-v1")
+        self.assertGreater(result["metrics"]["trade_count"],0)
+        self.assertIn("max_drawdown_pct",result["metrics"])
+        self.assertEqual(result["assumptions"]["round_trip_cost_bps"],24)
+        self.assertTrue(all(t["entry_index"] > 0 for t in result["trades"]))
+
+    def test_invalid_periods_rejected(self):
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(),fast=30,slow=8)
+
+    def test_insufficient_history_rejected(self):
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(40))
+
+    def test_invalid_price_rejected(self):
+        rows=self.candles()
+        rows[100]["close"]=float("nan")
+        with self.assertRaises(ValueError):
+            run_ema_backtest(rows)
+
+    def test_costs_are_bounded(self):
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(),fee_bps=150)
+
+if __name__=="__main__":
+    unittest.main()
