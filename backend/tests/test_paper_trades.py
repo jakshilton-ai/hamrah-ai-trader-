@@ -492,6 +492,8 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("httponly", cookie)
         self.assertIn("secure", cookie)
         self.assertIn("samesite=none", cookie)
+        self.assertIn("partitioned", cookie)
+        self.assertIn("__host-hamrah_owner_session", cookie)
 
         # The short-lived cookie alone must unlock protected owner routes.
         protected = await self.client.get("/api/risk/config")
