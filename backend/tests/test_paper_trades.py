@@ -370,6 +370,17 @@ if __name__ == "__main__":
 
 class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.original_settings = (
+            api.DATABASE_URL,
+            api.USE_POSTGRES,
+            api.DB_PATH,
+        )
+        api.DATABASE_URL = ""
+        api.USE_POSTGRES = False
+        api.DB_PATH = str(Path(self.tmp.name) / "research_auth.sqlite3")
+        api.init_db()
+
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=api.app),
             base_url="http://test",
@@ -386,6 +397,8 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.aclose()
         self.env_patcher.stop()
+        api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH = self.original_settings
+        self.tmp.cleanup()
 
     async def test_research_memory_requires_owner_token(self):
         response = await self.client.get("/api/research/memory")
