@@ -346,7 +346,9 @@ async function checkAI(){
  const base=apiBase(); if(!base){$('aiStatus').textContent='ابتدا نشانی API را در بخش اتصال بازار ذخیره کن.';return}
  $('aiStatus').textContent='در حال بررسی سرور و موتورهای محلی…';
  try{
-  const r=await fetch(base+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});const d=await r.json();
+  const r=await fetch(base+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});
+  let d={};try{d=await r.json()}catch(_){throw new Error('پاسخ سرور قابل‌خواندن نیست (HTTP '+r.status+')')}
+  if(!r.ok){const detail=typeof d.detail==='string'?d.detail:(d.message||JSON.stringify(d));throw new Error('HTTP '+r.status+' · '+detail)}
   $('aiStatus').textContent='وضعیت سرور: '+(d.status||'نامشخص')+' | Ollama: '+(d.ollama||'نامشخص')+' | Kronos: '+(d.kronos||'نامشخص')+' | مدل زبانی: '+(d.ollama_model||'—')+' | مدل کندلی: '+(d.kronos_model||'—')+(d.message?' | '+d.message:'');
  }catch(e){$('aiStatus').textContent='خطا در بررسی موتورهای هوش مصنوعی: '+String(e.message||e)}
 }
