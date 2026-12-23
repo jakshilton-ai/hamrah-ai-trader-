@@ -75,46 +75,57 @@ body.owner-authenticated .owner-gate{display:none}
 </section>
 <script>
 (function(){
- const KEY='hamrah_ai_dashboard_token_v1';
  const form=document.getElementById('ownerLoginForm');
  const field=document.getElementById('ownerToken');
  const button=document.getElementById('ownerLoginButton');
  const error=document.getElementById('ownerLoginError');
  const api='https://hamrah-ai-trader-api.onrender.com';
  const originalFetch=window.fetch.bind(window);
+ try{localStorage.removeItem('hamrah_ai_dashboard_token_v1');}catch(_){}
  window.fetch=function(input,init){
   const url=typeof input==='string'?input:(input&&input.url)||'';
   if(url.includes('/api/')){
    const headers=new Headers((init&&init.headers)||(input instanceof Request?input.headers:undefined));
-   const token=localStorage.getItem(KEY)||'';
-   if(token&&!headers.has('X-Hamrah-Token'))headers.set('X-Hamrah-Token',token);
-   init={...(init||{}),headers};
+   init={...(init||{}),headers,credentials:'include'};
   }
   return originalFetch(input,init);
  };
- async function verify(token){
-  const response=await originalFetch(api+'/api/risk/config',{cache:'no-store',headers:{'X-Hamrah-Token':token}});
-  if(!response.ok)throw new Error(response.status===401?'کلید مالک معتبر نیست.':'سرور احراز هویت را نپذیرفت: HTTP '+response.status);
+ async function exchangeOwnerKey(token){
+  const response=await originalFetch(api+'/api/auth/session',{method:'POST',credentials:'include',cache:'no-store',headers:{'X-Hamrah-Token':token}});
+  if(!response.ok)throw new Error(response.status===401?'کلید مالک معتبر نیست.':'سرور نشست امن را نپذیرفت: HTTP '+response.status);
   const data=await response.json();
-  if(data.live_trading!==false)throw new Error('وضعیت ایمن سرور تأیید نشد؛ ورود متوقف شد.');
-  return true;
+  if(data.authenticated!==true)throw new Error('ایجاد نشست امن تأیید نشد.');
+  const health=await originalFetch(api+'/api/risk/config',{credentials:'include',cache:'no-store'});
+  if(!health.ok)throw new Error('نشست ایجاد شد اما دسترسی داشبورد تأیید نشد: HTTP '+health.status);
+  const risk=await health.json();
+  if(risk.live_trading!==false)throw new Error('وضعیت ایمن سرور تأیید نشد؛ ورود متوقف شد.');
  }
- function unlock(token){localStorage.setItem(KEY,token);document.body.classList.add('owner-authenticated');field.value='';error.textContent='';}
+ async function verifyExistingSession(){
+  const response=await originalFetch(api+'/api/auth/session',{credentials:'include',cache:'no-store'});
+  if(!response.ok)throw new Error('نشست قبلی معتبر نیست.');
+  const data=await response.json();
+  if(data.authenticated!==true)throw new Error('نشست قبلی معتبر نیست.');
+  const health=await originalFetch(api+'/api/risk/config',{credentials:'include',cache:'no-store'});
+  if(!health.ok)throw new Error('دسترسی داشبورد تأیید نشد.');
+  const risk=await health.json();
+  if(risk.live_trading!==false)throw new Error('وضعیت ایمن سرور تأیید نشد.');
+ }
+ function unlock(){document.body.classList.add('owner-authenticated');field.value='';error.textContent='';}
  form.addEventListener('submit',async function(event){
   event.preventDefault();const token=field.value.trim();if(!token)return;
-  button.disabled=true;button.textContent='در حال احراز هویت…';error.textContent='';
-  try{await verify(token);unlock(token);}
-  catch(e){error.textContent=String(e.message||e);localStorage.removeItem(KEY);}
-  finally{button.disabled=false;button.textContent='احراز هویت و ورود';}
+  button.disabled=true;button.textContent='در حال ایجاد نشست امن…';error.textContent='';
+  try{await exchangeOwnerKey(token);unlock();}
+  catch(e){error.textContent=String(e.message||e);}
+  finally{field.value='';button.disabled=false;button.textContent='احراز هویت و ورود';}
  });
- const saved=localStorage.getItem(KEY);
- if(saved){verify(saved).then(()=>unlock(saved)).catch(()=>{localStorage.removeItem(KEY);error.textContent='نشست قبلی معتبر نیست؛ دوباره با کلید مالک وارد شو.';});}
+ document.addEventListener('DOMContentLoaded',()=>{const logout=document.getElementById('ownerLogout');if(logout)logout.addEventListener('click',async()=>{logout.disabled=true;try{await originalFetch(api+'/api/auth/session',{method:'DELETE',credentials:'include'});}finally{document.body.classList.remove('owner-authenticated');error.textContent='نشست مالک بسته شد.';logout.disabled=false;}});});
+ verifyExistingSession().then(unlock).catch(()=>{error.textContent='برای ورود، کلید مالک را وارد کن.';});
 })();
 </script>
 <div class="wrap">
 <header class="top">
  <div class="brand"><div class="logo">H</div><div><h1>HAMRAH AI TRADER</h1><small>نسخه اولیه همراه‌یار معاملاتی</small></div></div>
- <span class="pill">● حالت آزمایشی امن</span>
+ <div class="row" style="flex:0 0 auto"><span class="pill">● حالت آزمایشی امن</span><button class="secondary" id="ownerLogout" type="button">خروج امن</button></div>
 </header>
 <nav class="main-nav" aria-label="منوی اصلی HAMRAH">
  <button class="active" data-jump="overview" data-tab="overview"><span class="nav-ico">⌂</span>نمای کلی</button>
@@ -363,10 +374,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
 document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden');if(btn.dataset.tab==='history')loadPaperTrades()}));
  document.querySelectorAll('[data-jump]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.main-nav [data-jump]').forEach(x=>x.classList.remove('active'));btn.classList.add('active');const target=$(btn.dataset.jump);if(target){setTimeout(()=>target.scrollIntoView({behavior:'smooth',block:'start'}),30)}}));
-function hamrahHeaders(extra={}) {
- const token=(($('aiToken')&&$('aiToken').value)||'').trim()||localStorage.getItem('hamrah_ai_dashboard_token_v1')||'';
- return {...extra,'X-Hamrah-Token':token};
-}
+function hamrahHeaders(extra={}) { return {...extra}; }
 async function loadPaperTrades(){
  const base=apiBase()||DEFAULT_API_BASE;
  const status=$('historyStatus');
@@ -495,11 +503,8 @@ $('askPhoneAI').addEventListener('click',async()=>{
   $('phoneAIReply').textContent=d.choices?.[0]?.message?.content||'پاسخ خالی دریافت شد.';
  }catch(e){$('phoneAIReply').textContent='خطا در ارتباط با مدل محلی: '+String(e.message||e)}
 });
-const AI_TOKEN_KEY='hamrah_ai_dashboard_token_v1';
-const aiTokenInput=$('aiToken');
-aiTokenInput.value=localStorage.getItem(AI_TOKEN_KEY)||'';
-$('saveAIToken').addEventListener('click',()=>{localStorage.setItem(AI_TOKEN_KEY,aiTokenInput.value.trim());$('aiStatus').textContent='توکن به‌صورت پایدار در همین مرورگر ذخیره شد.'});
-function aiHeaders(){return {'Content-Type':'application/json','X-Hamrah-Token':aiTokenInput.value.trim()||localStorage.getItem(AI_TOKEN_KEY)||''}}
+const aiTokenInput=$('aiToken'); aiTokenInput.value=''; aiTokenInput.disabled=true; $('saveAIToken').disabled=true; $('saveAIToken').textContent='نشست امن فعال است';
+function aiHeaders(){return {'Content-Type':'application/json'}}
 async function checkAI(){
  const base=apiBase(); if(!base){$('aiStatus').textContent='ابتدا نشانی API را در بخش اتصال بازار ذخیره کن.';return}
  const button=$('checkAI');
@@ -908,7 +913,7 @@ document.addEventListener('click', async (event) => {
 (function(){
  const $=id=>document.getElementById(id);
  const base=()=>((($('apiBase')&&$('apiBase').value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(new RegExp("/+$"),""));
- const token=()=>(($('aiToken')&&$('aiToken').value)||'').trim()||localStorage.getItem('hamrah_ai_dashboard_token_v1')||'';
+ const token=()=>'';
  const safe=s=>String(s??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
  async function refresh(){
   $('watcherStatus').textContent='در حال بررسی دو عامل و دریافت حافظه از سرور…';
@@ -923,10 +928,6 @@ document.addEventListener('click', async (event) => {
     ' · فاصله پایش بازار: '+(watchers.market_interval_seconds||60)+' ثانیه'+
     ' · فاصله پایش نهنگ‌ها/معامله‌گران: '+(watchers.trader_interval_seconds||300)+' ثانیه'+
     (watchers.last_error?' · خطا: '+watchers.last_error:'');
-   if(!token()){
-    $('researchMemoryItems').textContent='برای خواندن حافظه، توکن داشبورد را در بخش هوش مصنوعی وارد و ذخیره کن.';
-    return;
-   }
    const response=await fetch(base()+'/api/research/memory?limit=20',{headers:{'X-Hamrah-Token':token()},cache:'no-store'});
    const data=await response.json();if(!response.ok)throw new Error(data.detail||'خطای دریافت حافظه');
    const counts=data.counts||{};
