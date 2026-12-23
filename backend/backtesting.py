@@ -41,7 +41,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             exit_price = next_open * (1-cost_per_side if position["side"] == 1 else 1+cost_per_side)
             gross = position["side"] * (exit_price-position["entry_price"]) / position["entry_price"]
             net = gross
-            equity *= max(0.0, 1.0 + net)
+            equity = max(0.0, equity + net)
             trades.append({"side":"long" if position["side"] == 1 else "short",
                            "entry_index":position["entry_index"],"exit_index":signal_index+1,
                            "entry_price":round(position["entry_price"],8),
@@ -57,7 +57,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         exit_price=closes[-1]*(1-cost_per_side if position["side"] == 1 else 1+cost_per_side)
         gross=position["side"]*(exit_price-position["entry_price"])/position["entry_price"]
         net=gross
-        equity*=max(0.0,1.0+net)
+        equity=max(0.0,equity+net)
         trades.append({"side":"long" if position["side"] == 1 else "short",
                        "entry_index":position["entry_index"],"exit_index":len(candles)-1,
                        "entry_price":round(position["entry_price"],8),
@@ -105,6 +105,28 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         "first_evaluation_index": split_index,
         "parameter_fitting": False,
         "note": "Earlier candles initialize EMA indicators only; trades and performance metrics are calculated exclusively on the later holdout period. Parameters are user-specified, not optimized on this sample.",
+    }
+    # Buy-and-hold uses the identical holdout window and adverse entry/exit costs.
+    cost_per_side = (fee_bps + slippage_bps) / 10000.0
+    benchmark_entry_index = split_index + 1
+    benchmark_entry = float(candles[benchmark_entry_index]["open"]) * (1.0 + cost_per_side)
+    benchmark_exit = float(candles[-1]["close"]) * (1.0 - cost_per_side)
+    benchmark_return = (benchmark_exit / benchmark_entry - 1.0) * 100.0
+    strategy_return = float(result["metrics"]["net_return_pct"])
+    result["benchmark"] = {
+        "name": "buy_and_hold",
+        "label": "Buy & Hold",
+        "net_return_pct": round(benchmark_return, 4),
+        "entry_index": benchmark_entry_index,
+        "exit_index": len(candles) - 1,
+        "round_trip_cost_bps": round(2 * (fee_bps + slippage_bps), 4),
+        "same_evaluation_window": True,
+        "note": "Long-only buy-and-hold baseline; enters at the first holdout next-bar open and exits at the final close, with the same assumed adverse round-trip costs."
+    }
+    result["comparison"] = {
+        "strategy_minus_buy_hold_pct_points": round(strategy_return - benchmark_return, 4),
+        "outperformed_buy_and_hold": strategy_return > benchmark_return,
+        "note": "Difference is in percentage points; both results use the same chronological holdout window and assumed fee/slippage inputs."
     }
     result["engine"] = "HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v1"
     result["notice"] = "ارزیابی خارج از نمونه زمانی است؛ بخش ابتدایی فقط برای گرم‌کردن EMA استفاده شده و معاملات/معیارها فقط از بخش پایانی محاسبه می‌شوند. پارامترها روی این نمونه بهینه نشده‌اند؛ نتیجه تضمین آینده نیست و سفارش ایجاد نمی‌کند."

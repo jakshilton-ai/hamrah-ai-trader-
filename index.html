@@ -1363,6 +1363,8 @@ document.addEventListener('click', async (event) => {
     'بازده خالص: '+pct(m.net_return_pct)+' · افت سرمایه حداکثر: '+pct(m.max_drawdown_pct),
     'Profit Factor: '+(m.profit_factor??'—')+' · امید ریاضی: '+pct(m.expectancy_pct),
     'ارزیابی: '+(data.evaluation?.method==='chronological_holdout'?'خارج از نمونه زمانی':'نامشخص')+' · کندل گرم‌کننده: '+(data.evaluation?.warmup_candles??'—')+' · کندل آزمون: '+(data.evaluation?.out_of_sample_candles??'—')+' ('+(data.evaluation?.out_of_sample_fraction_pct??'—')+'٪)',
+    'مقایسه با خرید و نگهداری (همان بازه آزمون): '+pct(data.benchmark?.net_return_pct),
+    'اختلاف استراتژی با Buy & Hold: '+pct(data.comparison?.strategy_minus_buy_hold_pct_points)+' واحد درصد · '+(data.comparison?.outperformed_buy_and_hold?'عملکرد بهتر از معیار':'عملکرد برابر یا ضعیف‌تر از معیار'),
     'هزینه رفت‌وبرگشت فرضی: '+(data.assumptions?.round_trip_cost_bps??'—')+' bps',
     'موتور: '+(data.engine||'—'),
     data.notice||''
