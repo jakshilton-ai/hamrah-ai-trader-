@@ -38,6 +38,9 @@
  .ai-sidebar #aiPanel input,.ai-sidebar #aiPanel select{font-size:11px;padding:8px}
  .ai-sidebar #aiPanel strong{font-size:12px}
  .ai-sidebar #aiPanel .notice,.ai-sidebar #aiPanel small,.ai-sidebar #aiPanel label{font-size:10px}
+ .ai-sidebar #aiPanel .ollama-output{display:block;box-sizing:border-box;width:100%;min-height:190px;max-height:440px;overflow:auto;margin-top:11px;padding:15px;border:1px solid #d5dce5;border-radius:13px;background:#fff;color:#172033;box-shadow:inset 0 1px 3px #0f172a12,0 5px 16px #0002;font-size:13px;line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere;text-align:start;direction:auto;scrollbar-width:thin}
+ .ai-sidebar #aiPanel .ollama-output:empty:before{content:"پاسخ Ollama اینجا نمایش داده می‌شود.";color:#64748b}
+ @media(max-width:850px){.ai-sidebar #aiPanel .ollama-output{min-height:160px;max-height:360px}}
  @media(max-width:850px){.workspace-layout{grid-template-columns:minmax(0,1fr)}.ai-sidebar{position:relative;top:auto;max-height:none;overflow:visible;order:0}.workspace-main{order:1}}
 
 </style>
@@ -83,7 +86,7 @@
  <strong>گفت‌وگو با Ollama</strong>
  <input id="aiPrompt" maxlength="4000" placeholder="سؤال تحلیلی خود را بنویس…">
  <button id="askOllama">ارسال به مدل محلی</button>
- <div id="ollamaReply" class="empty">پاسخ مدل اینجا نمایش داده می‌شود.</div>
+ <div id="ollamaReply" class="ollama-output" role="status" aria-live="polite" dir="auto">پاسخ Ollama پس از ارسال پرسش، در این پنجره نمایش داده می‌شود.</div>
  <div style="border-top:1px solid var(--line);margin:14px 0"></div>
  <strong>پیش‌بینی Chronos-3 از سرور خصوصی</strong>
  <div class="row"><div><label for="kSymbol">نماد</label><select id="kSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div><div><label for="kInterval">بازه کندل</label><select id="kInterval"><option value="1h">۱ ساعت</option><option value="15m">۱۵ دقیقه</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div></div>
