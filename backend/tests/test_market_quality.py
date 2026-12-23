@@ -1,0 +1,60 @@
+import unittest
+from datetime import datetime, timedelta, timezone
+from market_quality import assess_candle_quality
+
+class MarketQualityTests(unittest.TestCase):
+    def candles(self, count=80):
+        start = datetime(2026,1,1,tzinfo=timezone.utc)
+        rows=[]
+        for i in range(count):
+            p=100+i*0.1
+            rows.append({"timestamp":(start+timedelta(hours=i)).isoformat(),
+                         "open":p,"high":p+1,"low":p-1,"close":p+0.2,"volume":10})
+        return rows
+
+    def test_valid_fresh_history_passes(self):
+        rows=self.candles()
+        now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=10)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["score"],100)
+        self.assertEqual(result["gap_count"],0)
+
+    def test_invalid_ohlc_fails_closed(self):
+        rows=self.candles()
+        rows[-1]["high"]=rows[-1]["close"]-1
+        result=assess_candle_quality(rows,"1h",now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=5))
+        self.assertFalse(result["valid"])
+        self.assertTrue(any("OHLC" in issue for issue in result["issues"]))
+
+    def test_stale_feed_fails_closed(self):
+        rows=self.candles()
+        result=assess_candle_quality(rows,"1h",now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(hours=3))
+        self.assertFalse(result["valid"])
+        self.assertIn("latest candle is stale",result["issues"])
+
+    def test_gaps_are_reported_and_penalized(self):
+        rows=self.candles()
+        rows[-1]["timestamp"]=(datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(hours=2)).isoformat()
+        now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=5)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertTrue(result["valid"])
+        self.assertGreater(result["gap_count"],0)
+        self.assertLess(result["score"],100)
+        self.assertTrue(result["warnings"])
+
+    def test_duplicate_timestamps_fail(self):
+        rows=self.candles()
+        rows[-1]["timestamp"]=rows[-2]["timestamp"]
+        now=datetime.fromisoformat(rows[-2]["timestamp"])+timedelta(minutes=5)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertFalse(result["valid"])
+        self.assertIn("timestamps are not strictly increasing",result["issues"])
+
+    def test_unsupported_interval_fails(self):
+        result=assess_candle_quality(self.candles(),"3h")
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["score"],0)
+
+if __name__ == "__main__":
+    unittest.main()
