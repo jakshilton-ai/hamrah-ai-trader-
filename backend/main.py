@@ -25,6 +25,7 @@ except ModuleNotFoundError:
     psycopg = None
     dict_row = None
 from fastapi import FastAPI, HTTPException, Header, Request
+from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
@@ -33,6 +34,7 @@ from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 
 APP_VERSION = "0.2.0"
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 DB_PATH = os.getenv("DATABASE_PATH", str(Path(__file__).with_name("hamrah.db")))
 USE_POSTGRES = bool(DATABASE_URL)
@@ -405,8 +407,21 @@ def revoke_owner_session(request: Request):
 
 @app.get("/")
 def root():
-    return {"name": "HAMRAH AI TRADER", "version": APP_VERSION,
-            "mode": "paper-trading-only", "live_execution": False}
+    """Serve the owner dashboard on the API origin so its HttpOnly session is first-party."""
+    dashboard = REPOSITORY_ROOT / "index.html"
+    if not dashboard.is_file():
+        raise HTTPException(503, "Owner dashboard assets are not present in this deployment.")
+    return FileResponse(dashboard, media_type="text/html",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/manifest.webmanifest")
+def dashboard_manifest():
+    manifest = REPOSITORY_ROOT / "manifest.webmanifest"
+    if not manifest.is_file():
+        raise HTTPException(404, "Dashboard manifest not found.")
+    return FileResponse(manifest, media_type="application/manifest+json",
+                        headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/api/health")
