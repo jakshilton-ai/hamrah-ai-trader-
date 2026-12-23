@@ -1,5 +1,5 @@
 """Private HAMRAH inference worker.
-Run on the Windows PC that owns the local Ollama and Kronos models.
+Runs local Ollama and Amazon Chronos-3 forecasting on the owner's PC.
 Expose only through a private tunnel; never port-forward this service openly.
 """
 from __future__ import annotations
@@ -18,15 +18,11 @@ from pydantic import BaseModel, Field
 from market_watchers import start_watchers, stop_watchers, watcher_status
 
 ROOT = Path(__file__).resolve().parent
-KRONOS_REPO = Path(os.getenv("KRONOS_REPO", str(ROOT / "vendor" / "Kronos")))
-if not KRONOS_REPO.is_absolute():
-    KRONOS_REPO = ROOT / KRONOS_REPO
+CHRONOS_MODEL = os.getenv("CHRONOS_MODEL", "amazon/chronos-3-mini")
+CHRONOS_DEVICE = os.getenv("CHRONOS_DEVICE", "cpu")
 TOKEN = os.getenv("HAMRAH_WORKER_TOKEN", "")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
-KRONOS_TOKENIZER = os.getenv("KRONOS_TOKENIZER", "NeoQuasar/Kronos-Tokenizer-base")
-KRONOS_MODEL = os.getenv("KRONOS_MODEL", "NeoQuasar/Kronos-small")
-KRONOS_DEVICE = os.getenv("KRONOS_DEVICE", "cpu")
 app = FastAPI(title="HAMRAH Private AI Worker", version="0.2.0")
 
 
@@ -38,7 +34,7 @@ async def start_background_watchers():
 @app.on_event("shutdown")
 async def stop_background_watchers():
     await stop_watchers()
-_predictor = None
+_forecast_pipeline = None
 _model_error: str | None = None
 
 
@@ -57,20 +53,18 @@ async def ollama_tags() -> dict:
         return response.json()
 
 
-def load_kronos():
-    global _predictor, _model_error
-    if _predictor is not None:
-        return _predictor
+def load_chronos():
+    """Load the small CPU-friendly Chronos-3 model only on first forecast request."""
+    global _forecast_pipeline, _model_error
+    if _forecast_pipeline is not None:
+        return _forecast_pipeline
     try:
-        if not KRONOS_REPO.exists():
-            raise RuntimeError(f"Kronos source not found at {KRONOS_REPO}. Run setup_windows.ps1 first.")
-        sys.path.insert(0, str(KRONOS_REPO))
-        from model import Kronos, KronosPredictor, KronosTokenizer
-        tokenizer = KronosTokenizer.from_pretrained(KRONOS_TOKENIZER)
-        model = Kronos.from_pretrained(KRONOS_MODEL)
-        _predictor = KronosPredictor(model, tokenizer, device=KRONOS_DEVICE, max_context=512)
+        from chronos import Chronos3Pipeline
+        _forecast_pipeline = Chronos3Pipeline.from_pretrained(
+            CHRONOS_MODEL, device_map=CHRONOS_DEVICE
+        )
         _model_error = None
-        return _predictor
+        return _forecast_pipeline
     except Exception as exc:
         _model_error = str(exc)[:300]
         raise
@@ -115,9 +109,15 @@ async def health(authorization: str | None = Header(default=None)):
         "ollama_url": "local",
         "ollama_model": OLLAMA_MODEL,
         "ollama_models": ollama_models,
-        "kronos": "loaded" if _predictor is not None else ("error" if _model_error else "not_loaded"),
-        "kronos_model": KRONOS_MODEL,
-        "kronos_device": KRONOS_DEVICE,
+        "forecast_engine": "chronos3",
+        "forecast_status": "loaded" if _forecast_pipeline is not None else ("error" if _model_error else "not_loaded"),
+        "forecast_model": CHRONOS_MODEL,
+        "forecast_device": CHRONOS_DEVICE,
+        "forecast_error": _model_error,
+        # Backward-compatible aliases while the API and dashboard migrate.
+        "kronos": "loaded" if _forecast_pipeline is not None else ("error" if _model_error else "not_loaded"),
+        "kronos_model": CHRONOS_MODEL,
+        "kronos_device": CHRONOS_DEVICE,
         "kronos_error": _model_error,
         "watchers": watcher_status(),
         "live_trading": False
@@ -145,9 +145,10 @@ async def chat(payload: ChatRequest, authorization: str | None = Header(default=
 
 @app.post("/kronos/forecast")
 async def forecast(payload: ForecastRequest, authorization: str | None = Header(default=None)):
+    """Legacy route retained for the existing authenticated Cloudflare bridge."""
     authorize(authorization)
     try:
-        predictor = load_kronos()
+        pipeline = load_chronos()
         rows = [c.model_dump() for c in payload.candles]
         df = pd.DataFrame(rows)
         df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True).dt.tz_localize(None)
@@ -155,29 +156,48 @@ async def forecast(payload: ForecastRequest, authorization: str | None = Header(
             raise HTTPException(422, "Invalid OHLC: high is below another candle field.")
         if (df["low"] > df[["open", "close", "high"]].min(axis=1)).any():
             raise HTTPException(422, "Invalid OHLC: low is above another candle field.")
-        df = df.rename(columns={"timestamp": "timestamps"})
-        df = df.sort_values("timestamps").drop_duplicates("timestamps").reset_index(drop=True)
+        df = df.sort_values("timestamp").drop_duplicates("timestamp").reset_index(drop=True).tail(512)
         if len(df) < 32:
             raise HTTPException(422, "At least 32 unique candles are required.")
-        x_df = df[["open", "high", "low", "close", "volume"]].tail(512).reset_index(drop=True)
-        x_timestamp = df["timestamps"].tail(512).reset_index(drop=True)
-        last_time = x_timestamp.iloc[-1]
+
+        # Chronos-3 is a time-series forecaster. Forecast close only; do not
+        # fabricate future OHLCV fields from the model's univariate output.
+        context = pd.DataFrame({
+            "item_id": "HAMRAH_CLOSE",
+            "timestamp": df["timestamp"],
+            "target": df["close"].astype(float),
+        })
+        prediction = pipeline.predict_df(
+            context,
+            prediction_length=payload.pred_len,
+            quantile_levels=[0.1, 0.5, 0.9],
+            id_column="item_id",
+            timestamp_column="timestamp",
+            target="target",
+        )
+        median_col = next((c for c in prediction.columns if str(c) in ("0.5", "0.50")), None)
+        if median_col is None:
+            raise RuntimeError(f"Chronos-3 median forecast column missing: {list(prediction.columns)}")
+        last_time = df["timestamp"].iloc[-1]
         delta = pd.Timedelta(minutes=payload.interval_minutes)
-        y_timestamp = pd.Series([last_time + delta * (i + 1) for i in range(payload.pred_len)])
-        pred = predictor.predict(df=x_df, x_timestamp=x_timestamp, y_timestamp=y_timestamp,
-                                 pred_len=payload.pred_len, T=1.0, top_p=0.9,
-                                 sample_count=payload.sample_count)
         result = []
-        for stamp, row in pred.iterrows():
-            result.append({"timestamp": str(stamp), **{k: float(v) for k, v in row.items()
-                                                       if k in ["open", "high", "low", "close", "volume"]}})
-        return {"model": KRONOS_MODEL, "device": KRONOS_DEVICE,
-                "forecast": result, "notice": "مدل پیش‌بینی قطعی قیمت نمی‌دهد؛ خروجی صرفاً پژوهشی است.",
-                "live_trading": False}
+        for i, value in enumerate(prediction[median_col].tolist()[:payload.pred_len]):
+            result.append({
+                "timestamp": (last_time + delta * (i + 1)).isoformat(),
+                "close": float(value),
+            })
+        if len(result) != payload.pred_len:
+            raise RuntimeError("Chronos-3 returned an incomplete forecast.")
+        return {
+            "model": CHRONOS_MODEL, "engine": "Chronos-3", "device": CHRONOS_DEVICE,
+            "forecast": result,
+            "notice": "پیش‌بینی احتمالی قیمت بسته‌شدن است؛ OHLC آینده ساخته‌سازی نشده و خروجی سیگنال قطعی نیست.",
+            "live_trading": False,
+        }
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(503, f"Kronos forecast unavailable: {str(exc)[:240]}")
+        raise HTTPException(503, f"Chronos-3 forecast unavailable: {str(exc)[:240]}")
 
 
 class MarketSelectRequest(BaseModel):
