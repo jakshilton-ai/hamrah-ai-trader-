@@ -22,6 +22,19 @@ class MarketSelectorTests(unittest.TestCase):
         })
         self.assertEqual(chosen["scan_symbol"], "ETHUSD")
         self.assertEqual(meta["mode"], "ollama_ai")
+        self.assertIn("خرید/صعودی", meta["summary"])
+        self.assertNotIn("ETH leads", meta["summary"])
+
+    def test_summary_uses_selected_candidate_not_conflicting_model_text(self):
+        gold = candidate("XAUUSD", confidence=100)
+        gold["signal"] = "short"
+        chosen, meta = choose_ai_candidate([gold], {
+            "mode": "ollama_ai", "selected_symbol": "XAUUSD",
+            "summary": "XAUUSD has a strong bullish signal",
+        })
+        self.assertEqual(chosen["signal"], "short")
+        self.assertIn("فروش/نزولی", meta["summary"])
+        self.assertNotIn("bullish", meta["summary"])
 
     def test_ai_cannot_select_candidate_rejected_by_risk_gate(self):
         a, b = candidate("BTCUSD", approved=False, confidence=99), candidate("ETHUSD")
