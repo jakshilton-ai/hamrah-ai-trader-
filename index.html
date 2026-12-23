@@ -220,6 +220,35 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
  .owner-gate-card{padding:24px 20px}
 }
 
+
+/* PRIME spatial cockpit shell — lightweight CSS, no heavy 3D runtime */
+.prime-cockpit{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,380px) minmax(0,1fr);gap:14px;align-items:stretch;margin:0 0 18px;padding:18px;border:1px solid #28577c;border-radius:24px;background:radial-gradient(ellipse at 50% 48%,#123d6570,transparent 48%),radial-gradient(ellipse at 8% 10%,#163e6644,transparent 38%),linear-gradient(145deg,#071426,#080d1d 65%,#101735);box-shadow:0 20px 55px #0006,inset 0 0 45px #268ac51a}
+.prime-cockpit:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.32;background-image:radial-gradient(#8edfff 1px,transparent 1px),radial-gradient(#6f9dff 1px,transparent 1px);background-size:67px 67px,113px 113px;background-position:0 0,31px 48px;mask-image:linear-gradient(90deg,#000,transparent 45%,#000)}
+.prime-side{display:flex;flex-direction:column;justify-content:center;gap:10px;min-width:0}
+.prime-readout{padding:12px;border:1px solid #294d70;border-radius:15px;background:#08182acc;min-height:82px}
+.prime-readout b{display:block;color:#9deaff;font-size:11px;letter-spacing:.6px;margin-bottom:4px}
+.prime-readout span{font-size:12px;color:#c5d9ee}
+.prime-core{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:330px;position:relative}
+.prime-orbit{position:absolute;width:min(82%,280px);aspect-ratio:1;border:1px solid #51c9ff55;border-radius:50%;box-shadow:0 0 34px #1b9de633,inset 0 0 30px #279dce22;animation:primeOrbit 16s linear infinite}
+.prime-orbit:before,.prime-orbit:after{content:"";position:absolute;inset:12%;border:1px dashed #7b9bff66;border-radius:50%;transform:rotateX(68deg) rotate(25deg)}
+.prime-orbit:after{inset:23%;transform:rotateX(68deg) rotate(-35deg);border-color:#54e6df66}
+.prime-avatar-placeholder{position:relative;width:150px;height:190px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 22px #37caff66)}
+.prime-avatar-halo{position:absolute;width:132px;height:132px;top:5px;border-radius:50%;background:radial-gradient(circle,#7beaff55,#3179c733 48%,transparent 72%);border:1px solid #81eaff66;box-shadow:0 0 30px #38bfff66}
+.prime-avatar-bust{position:absolute;bottom:0;width:132px;height:154px;border-radius:48% 48% 18% 18%/38% 38% 16% 16%;background:linear-gradient(120deg,#8bd9f4 0%,#496eaa 28%,#172a4d 56%,#7b78ca 100%);clip-path:polygon(28% 0,72% 0,83% 16%,82% 48%,100% 100%,0 100%,18% 48%,17% 16%);opacity:.78}
+.prime-avatar-bust:before{content:"";position:absolute;left:30%;top:0;width:40%;height:54%;border-radius:45% 45% 42% 42%;background:linear-gradient(110deg,#c8f5ff,#789dd2 55%,#344a80);box-shadow:0 0 16px #9beaff}
+.prime-avatar-bust:after{content:"";position:absolute;left:23%;top:3%;width:54%;height:25%;border-radius:60% 60% 20% 20%;background:linear-gradient(90deg,#1a2343,#a2c8e8 50%,#202c50)}
+.prime-core h3{position:relative;margin:12px 0 0;font-size:16px;color:#e8faff;letter-spacing:1px}
+.prime-core p{position:relative;margin:4px 0 10px;color:#83b8d8;font-size:11px}
+.prime-voice-controls{position:relative;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.prime-voice-controls button{font-size:11px;padding:9px 12px}
+.prime-voice-controls .mic-on{background:#642a42;color:#ffe2ec;border:1px solid #c35b7e}
+.prime-voice-status{position:relative;min-height:22px;color:#8debdc;font-size:10px}
+.prime-command{position:relative;width:100%;max-width:340px;margin-top:8px}
+.prime-command input{margin-bottom:6px;background:#071426}
+@keyframes primeOrbit{to{transform:rotate(360deg)}}
+@media(max-width:900px){.prime-cockpit{grid-template-columns:1fr 1fr}.prime-core{grid-column:1/-1;grid-row:1;min-height:300px}.prime-side{display:grid;grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.prime-cockpit{grid-template-columns:1fr;padding:12px}.prime-core{grid-column:auto;min-height:290px}.prime-side{grid-template-columns:1fr 1fr}.prime-readout{min-height:74px;padding:9px}}
+
 </style>
 </head>
 <body>
@@ -341,6 +370,31 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
  <p>پایش سه بازار، ثبت معاملات مجازی و ارزیابی استراتژی‌ها؛ بدون نیاز به سرمایه واقعی.</p>
  <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
+
+<section class="prime-cockpit" id="primeCockpit" aria-label="اتاق فرمان فضایی HAMRAH PRIME">
+ <div class="prime-side">
+  <div class="prime-readout"><b>MARKET INTELLIGENCE</b><span>پایش BTC · ETH · XAU · EUR/USD<br>تحلیل چندعاملی و کنترل ریسک</span></div>
+  <div class="prime-readout"><b>SECURE OWNER SESSION</b><span>نشست خصوصی مالک<br>تأیید هویت سمت سرور فعال است</span></div>
+ </div>
+ <div class="prime-core">
+  <div class="prime-orbit" aria-hidden="true"></div>
+  <div class="prime-avatar-placeholder" role="img" aria-label="جایگاه آواتار سه‌بعدی HAMRAH PRIME">
+   <div class="prime-avatar-halo"></div><div class="prime-avatar-bust"></div>
+  </div>
+  <h3>HAMRAH PRIME</h3><p>همراه هوشمند · رابط صوتی فارسی</p>
+  <div class="prime-voice-controls">
+   <button type="button" id="primeMicButton" class="secondary">🎙 روشن‌کردن میکروفن</button>
+   <button type="button" id="primeSpeakButton" class="secondary">🔊 آزمون صدا</button>
+  </div>
+  <div class="prime-voice-status" id="primeVoiceStatus" aria-live="polite">رابط صوتی آماده است · برای فرمان صوتی، میکروفن را روشن کن.</div>
+  <div class="prime-command"><input id="primeVoiceCommand" type="text" maxlength="1000" placeholder="فرمان یا پرسش خود را بنویس…"><button id="primeSendCommand" type="button" class="secondary">ارسال به هوش مصنوعی</button></div>
+ </div>
+ <div class="prime-side">
+  <div class="prime-readout"><b>RISK PROTOCOL</b><span>حداکثر ریسک ۱٪<br>فقط معاملات آزمایشی با تأیید مالک</span></div>
+  <div class="prime-readout"><b>EXECUTION STATUS</b><span>معاملات واقعی: غیرفعال<br>هیچ فرمانی بدون تأیید صریح اجرا نمی‌شود</span></div>
+ </div>
+</section>
+
 <div class="stats">
  <div class="card"><div class="stat-label">سرمایه مجازی</div><div class="stat-value" id="balance">$1.00</div><small class="muted">دلار مجازی · سرمایه آغازین</small></div>
  <div class="card"><div class="stat-label">معاملات ثبت‌شده</div><div class="stat-value" id="count">0</div><small class="muted">معاملات کاغذی</small></div>
@@ -1175,6 +1229,46 @@ document.addEventListener('click', async (event) => {
   }catch(e){$('ownerMemoryStatus').textContent='حذف ناموفق بود: '+String(e.message||e);button.disabled=false;}
  });
  refresh();
+})();
+</script>
+
+
+<script>
+/* Persian voice bridge: browser-native speech only; commands still pass through the existing owner-gated AI panel. */
+(function(){
+ const $=id=>document.getElementById(id),mic=$('primeMicButton'),send=$('primeSendCommand'),field=$('primeVoiceCommand'),status=$('primeVoiceStatus');
+ if(!mic||!send||!field||!status)return;
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let recognition=null,listening=false;
+ function speak(text){
+  if(!('speechSynthesis' in window)){status.textContent='صدای خروجی در این مرورگر پشتیبانی نمی‌شود.';return}
+  const clean=String(text||'').trim();if(!clean)return;
+  window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(clean);utterance.lang='fa-IR';utterance.rate=.94;utterance.pitch=1.08;
+  const voices=window.speechSynthesis.getVoices();const fa=voices.find(v=>/^fa(-|_)/i.test(v.lang))||voices.find(v=>/female|zira|sara|samantha/i.test(v.name));
+  if(fa)utterance.voice=fa;window.speechSynthesis.speak(utterance);
+ }
+ $('primeSpeakButton')?.addEventListener('click',()=>speak('سلام. همراه هوشمند شما آماده دریافت فرمان است.'));
+ function stopMic(){if(recognition){try{recognition.stop()}catch(_){}}listening=false;mic.classList.remove('mic-on');mic.textContent='🎙 روشن‌کردن میکروفن'}
+ mic.addEventListener('click',()=>{
+  if(listening){stopMic();status.textContent='میکروفن خاموش شد.';return}
+  if(!SR){status.textContent='تشخیص گفتار فارسی در این مرورگر پشتیبانی نمی‌شود؛ از کادر نوشتاری استفاده کن.';return}
+  recognition=new SR();recognition.lang='fa-IR';recognition.continuous=false;recognition.interimResults=false;
+  recognition.onresult=e=>{const transcript=e.results?.[0]?.[0]?.transcript||'';field.value=transcript;status.textContent='فرمان شنیده شد؛ برای ارسال، دکمه ارسال را بزن.'};
+  recognition.onerror=e=>{status.textContent='خطای میکروفن: '+(e.error||'دسترسی ناموفق');stopMic()};
+  recognition.onend=()=>{if(listening)stopMic()};
+  try{recognition.start();listening=true;mic.classList.add('mic-on');mic.textContent='■ خاموش‌کردن میکروفن';status.textContent='در حال شنیدن فرمان فارسی…'}catch(e){status.textContent='شروع میکروفن ناموفق بود: '+e.message;stopMic()}
+ });
+ function sendCommand(){
+  const value=field.value.trim();if(!value)return;
+  const prompt=$('aiPrompt'),ask=$('askOllama');
+  if(!prompt||!ask){status.textContent='پنل هوش مصنوعی در دسترس نیست.';return}
+  prompt.value=value;status.textContent='فرمان به موتور هوش مصنوعی ارسال شد…';ask.click();
+  const output=$('ollamaReply');if(output){
+   const observer=new MutationObserver(()=>{const answer=output.innerText.trim();if(answer&&answer!=='پاسخ Ollama پس از ارسال پرسش، در این پنجره نمایش داده می‌شود.'){status.textContent='پاسخ آماده شد.';speak(answer);observer.disconnect()}});
+   observer.observe(output,{childList:true,subtree:true,characterData:true});setTimeout(()=>observer.disconnect(),45000);
+  }
+  field.value='';
+ }
+ send.addEventListener('click',sendCommand);field.addEventListener('keydown',e=>{if(e.key==='Enter')sendCommand()});
 })();
 </script>
 
