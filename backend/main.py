@@ -51,8 +51,8 @@ CORS_ORIGINS = [x.strip() for x in os.getenv(
 app = FastAPI(title="HAMRAH AI TRADER API", version=APP_VERSION,
               description="Market data and simulated paper trading only. No live order execution.")
 app.add_middleware(
-    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"], allow_credentials=True
+    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True,
+    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
 )
 
 @app.middleware("http")
