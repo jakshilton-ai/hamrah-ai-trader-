@@ -421,7 +421,7 @@ class HttpOnlyOwnerSessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_expired_or_tampered_session_is_rejected(self):
         self.client.cookies.set(
-            "hamrah_owner_session", "1.not-a-valid-signature", secure=True
+            "hamrah_owner_session", "1.not-a-valid-signature", domain="test", path="/"
         )
         config = await self.client.get("/api/risk/config")
         self.assertEqual(config.status_code, 401)
