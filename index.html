@@ -693,32 +693,35 @@ render();
 
 
 <script>
-/* One-shot research scan: no paper trade is opened and no recurring loop is started. */
-(function(){
- const btn=document.getElementById('scanMarketsOnlyTop');
+/* Delegated handler keeps the one-shot scan button responsive after page rendering. */
+document.addEventListener('click', async (event) => {
+ const btn=event.target.closest('#scanMarketsOnlyTop');
+ if(!btn || btn.disabled) return;
  const out=document.getElementById('scanMarketsResultTop');
- if(!btn||!out)return;
- const base=()=>((document.getElementById('apiBase')?.value||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
- btn.addEventListener('click',async()=>{
-  btn.disabled=true;out.textContent='در حال تحلیل BTC، ETH، طلا و EUR/USD با تایم‌فریم یک‌ساعته؛ ممکن است بارگذاری Chronos-3 کمی زمان ببرد…';
-  try{
-   const h=await fetch(base()+'/api/health',{cache:'no-store'});
-   if(!h.ok)throw new Error('سرور پاسخ نداد: HTTP '+h.status);
-   const health=await h.json();
-   if(health.live_trading!==false)throw new Error('خاموش‌بودن معاملات زنده تأیید نشد؛ اسکن متوقف شد.');
-   const r=await fetch(base()+'/api/strategy/scan',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:'{}'});
-   const d=await r.json();if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
-   const lines=(d.candidates||[]).map(x=>{
-    const k=x.kronos||{};
-    const change=k.predicted_change_pct==null?'ناموجود':(k.predicted_change_pct>0?'+':'')+k.predicted_change_pct+'٪';
-    return (x.symbol||x.scan_symbol)+' | سیگنال: '+(x.signal||'wait')+' | اطمینان: '+(x.confidence??'—')+'٪ | اجماع ۸ عامل: '+((x.multi_agent&&x.multi_agent.approved)?'تأیید':'عدم تأیید')+' | Chronos-3: '+(k.status==='forecast_ready'?(k.direction==='up'?'صعودی':k.direction==='down'?'نزولی':'خنثی')+' ('+change+')':(k.status||'ناموجود'));
-   });
-   const sel=d.selection||{},agency=d.agency_review||{};
-   out.textContent='زمان تحلیل: '+(d.as_of||'—')+'\\n'+lines.join('\\n')+'\\n\\nانتخاب Ollama: '+(sel.mode||'نامشخص')+' · '+(sel.summary||'')+'\\nبازبینی پژوهشی: '+(agency.status||'اجرا نشد')+' · '+(agency.recommendation||'wait')+'\\n\\nاین گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.';
-  }catch(e){out.textContent='خطا در اسکن پژوهشی: '+String(e.message||e);}
-  finally{btn.disabled=false;}
- });
-})();
+ if(!out) return;
+ const base=()=>((document.getElementById('apiBase')?.value||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\/+$/,''));
+ btn.disabled=true;
+ out.textContent='در حال اتصال به سرور و آماده‌سازی اسکن چهار بازار…';
+ try{
+  const h=await fetch(base()+'/api/health',{cache:'no-store'});
+  if(!h.ok) throw new Error('سرور پاسخ نداد: HTTP '+h.status);
+  const health=await h.json();
+  if(health.live_trading!==false) throw new Error('خاموش‌بودن معاملات زنده تأیید نشد؛ اسکن متوقف شد.');
+  out.textContent='اتصال امن برقرار شد؛ در حال تحلیل BTC، ETH، طلا و EUR/USD…';
+  const r=await fetch(base()+'/api/strategy/scan',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:'{}'});
+  const d=await r.json();
+  if(!r.ok) throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
+  const lines=(d.candidates||[]).map(x=>{
+   const k=x.kronos||{};
+   const change=k.predicted_change_pct==null?'ناموجود':(k.predicted_change_pct>0?'+':'')+k.predicted_change_pct+'٪';
+   return (x.symbol||x.scan_symbol)+' | سیگنال: '+(x.signal||'wait')+' | اطمینان: '+(x.confidence??'—')+'٪ | اجماع ۸ عامل: '+((x.multi_agent&&x.multi_agent.approved)?'تأیید':'عدم تأیید')+' | Chronos-3: '+(k.status==='forecast_ready'?(k.direction==='up'?'صعودی':k.direction==='down'?'نزولی':'خنثی')+' ('+change+')':(k.status||'ناموجود'));
+  });
+  const sel=d.selection||{},agency=d.agency_review||{};
+  out.textContent='زمان تحلیل: '+(d.as_of||'—')+'\\n'+lines.join('\\n')+'\\n\\nانتخاب Ollama: '+(sel.mode||'نامشخص')+' · '+(sel.summary||'')+'\\nبازبینی پژوهشی: '+(agency.status||'اجرا نشد')+' · '+(agency.recommendation||'wait')+'\\n\\nاین گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.';
+ }catch(e){
+  out.textContent='اسکن اجرا نشد: '+String(e.message||e)+'\\nاگر خطا 401 بود، توکن داشبورد در مرورگر معتبر نیست؛ آن را برای کسی ارسال نکن.';
+ }finally{btn.disabled=false;}
+});
 </script>
 
 
