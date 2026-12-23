@@ -36,7 +36,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         if position and (desired != position["side"] or signal_index-position["signal_index"] >= max_hold_bars):
             exit_price = next_open * (1-cost_per_side if position["side"] == 1 else 1+cost_per_side)
             gross = position["side"] * (exit_price-position["entry_price"]) / position["entry_price"]
-            net = gross - cost_per_side
+            net = gross
             equity *= max(0.0, 1.0 + net)
             trades.append({"side":"long" if position["side"] == 1 else "short",
                            "entry_index":position["entry_index"],"exit_index":signal_index+1,
@@ -52,7 +52,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
     if position:
         exit_price=closes[-1]*(1-cost_per_side if position["side"] == 1 else 1+cost_per_side)
         gross=position["side"]*(exit_price-position["entry_price"])/position["entry_price"]
-        net=gross-cost_per_side
+        net=gross
         equity*=max(0.0,1.0+net)
         trades.append({"side":"long" if position["side"] == 1 else "short",
                        "entry_index":position["entry_index"],"exit_index":len(candles)-1,
