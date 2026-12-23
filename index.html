@@ -430,12 +430,22 @@ async function checkAI(){
  finally{button.disabled=false}
 }
 $('checkAI').addEventListener('click',checkAI);
-$('askOllama').addEventListener('click',async()=>{
- const base=apiBase(),message=$('aiPrompt').value.trim();if(!base||!message)return;
- $('ollamaReply').textContent='در حال دریافت پاسخ از Ollama…';
- try{const r=await fetch(base+'/api/ai/ollama/chat',{method:'POST',headers:aiHeaders(),body:JSON.stringify({message})});const d=await r.json();if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);$('ollamaReply').textContent=d.response||'پاسخ خالی از مدل دریافت شد.'}
- catch(e){$('ollamaReply').textContent='خطا: '+String(e.message||e)}
-});
+async function sendOllamaMessage(){
+ const base=apiBase(),message=$('aiPrompt').value.trim(),button=$('askOllama'),output=$('ollamaReply');
+ if(!message){output.textContent='ابتدا سؤال خود را بنویسید.';$('aiPrompt').focus();return}
+ if(!base){output.textContent='نشانی API تنظیم نشده است.';return}
+ button.disabled=true;button.textContent='در حال دریافت پاسخ…';
+ output.textContent='در حال دریافت پاسخ از Ollama؛ ممکن است چند لحظه زمان ببرد…';
+ try{
+  const r=await fetch(base+'/api/ai/ollama/chat',{method:'POST',headers:aiHeaders(),body:JSON.stringify({message})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(d.detail||'HTTP '+r.status);
+  output.textContent=d.response||'پاسخ خالی از مدل دریافت شد.';
+ }catch(e){output.textContent='خطا در ارتباط با Ollama: '+String(e.message||e)}
+ finally{button.disabled=false;button.textContent='ارسال به مدل محلی'}
+}
+$('askOllama').addEventListener('click',sendOllamaMessage);
+$('aiPrompt').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();sendOllamaMessage()}});
 $('runKronos').addEventListener('click',async()=>{
  const base=apiBase(),symbol=$('kSymbol').value,interval=$('kInterval').value;if(!base)return;
  $('kronosReply').textContent='در حال دریافت کندل‌ها و اجرای Chronos-3…';
