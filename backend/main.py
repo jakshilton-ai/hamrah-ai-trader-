@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from backtesting import run_ema_backtest
+from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 
@@ -935,6 +936,42 @@ async def analyze_strategy(
     result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
     result["data_quality"] = candles_result.get("quality", {})
     result["data_source"] = candles_result.get("source")
+
+    # A directional candidate must agree with every configured higher timeframe.
+    if result.get("signal") in ("long", "short"):
+        if payload.interval == "15m":
+            higher_intervals = ("1h", "4h")
+        elif payload.interval == "1h":
+            higher_intervals = ("4h", "1d") if payload.symbol in ("BTCUSD", "ETHUSD") else ("1d",)
+        elif payload.interval == "4h":
+            higher_intervals = ("1d",) if payload.symbol in ("BTCUSD", "ETHUSD") else ()
+        else:
+            higher_intervals = ()
+        if higher_intervals:
+            fetched = await asyncio.gather(
+                *(market_klines(payload.symbol, frame, 128) for frame in higher_intervals),
+                return_exceptions=True,
+            )
+            higher_candles = {
+                frame: (item["candles"] if isinstance(item, dict) else None)
+                for frame, item in zip(higher_intervals, fetched)
+            }
+        else:
+            higher_candles = {}
+        mtf = assess_multi_timeframe(result["signal"], higher_candles)
+    else:
+        mtf = {
+            "status": "not_evaluated",
+            "confirmed": False,
+            "timeframes": {},
+            "reason": "Primary strategy did not produce a directional candidate.",
+        }
+    result["multi_timeframe"] = mtf
+    if result.get("tradable") and not mtf["confirmed"]:
+        result["tradable"] = False
+        result["signal"] = "wait"
+        result["reason"] = "تأیید چندبازه‌ای دریافت نشد: " + mtf["reason"]
+
     async with httpx.AsyncClient(timeout=8.0) as client:
         if payload.symbol in ("BTCUSD", "ETHUSD"):
             quote = await crypto_price(client, payload.symbol)
