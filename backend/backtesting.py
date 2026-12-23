@@ -10,7 +10,7 @@ def _ema(values, period):
     return value
 
 def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
-                     slippage_bps=5.0, max_hold_bars=48):
+                     slippage_bps=5.0, max_hold_bars=48, evaluation_start_index=None):
     if not 5 <= fast < slow <= 200:
         raise ValueError("EMA periods must satisfy 5 <= fast < slow <= 200")
     if not 0 <= fee_bps <= 100 or not 0 <= slippage_bps <= 100:
@@ -25,10 +25,14 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         if not math.isfinite(o) or not math.isfinite(c) or o <= 0 or c <= 0:
             raise ValueError("Backtest candle prices must be finite and positive")
         opens.append(o); closes.append(c)
+    if evaluation_start_index is None:
+        evaluation_start_index = slow
+    if not isinstance(evaluation_start_index, int) or evaluation_start_index < slow or evaluation_start_index >= len(candles)-1:
+        raise ValueError("evaluation_start_index must leave enough warm-up and evaluation candles")
     cost_per_side = (fee_bps + slippage_bps) / 10000.0
     trades, equity, peak, max_drawdown = [], 1.0, 1.0, 0.0
     position = None
-    for signal_index in range(slow, len(candles)-1):
+    for signal_index in range(evaluation_start_index, len(candles)-1):
         history = closes[:signal_index+1]
         fast_value, slow_value = _ema(history[-max(slow*3, fast):], fast), _ema(history[-slow*3:], slow)
         desired = 1 if fast_value > slow_value else (-1 if fast_value < slow_value else 0)
@@ -77,3 +81,31 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                            "round_trip_cost_bps":2*(fee_bps+slippage_bps),
                            "max_hold_bars":max_hold_bars},
             "notice":"پژوهش تاریخی ساده است؛ تضمین عملکرد آینده نیست. این خروجی سفارش واقعی یا معامله آزمایشی ایجاد نمی‌کند."}
+
+
+def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
+                             slippage_bps=5.0, max_hold_bars=48, test_fraction=0.30):
+    """Evaluate only the chronological holdout tail; earlier candles warm indicators."""
+    if not 0.20 <= test_fraction <= 0.40:
+        raise ValueError("test_fraction must be between 0.20 and 0.40")
+    split_index = int(len(candles) * (1.0 - test_fraction))
+    minimum_test = max(30, slow + 2)
+    if split_index < slow + 1 or len(candles) - split_index < minimum_test:
+        raise ValueError("Not enough candles for the requested chronological holdout")
+    result = run_ema_backtest(
+        candles, fast=fast, slow=slow, fee_bps=fee_bps,
+        slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+        evaluation_start_index=split_index,
+    )
+    result["evaluation"] = {
+        "method": "chronological_holdout",
+        "warmup_candles": split_index,
+        "out_of_sample_candles": len(candles) - split_index,
+        "out_of_sample_fraction_pct": round((len(candles) - split_index) / len(candles) * 100, 2),
+        "first_evaluation_index": split_index,
+        "parameter_fitting": False,
+        "note": "Earlier candles initialize EMA indicators only; trades and performance metrics are calculated exclusively on the later holdout period. Parameters are user-specified, not optimized on this sample.",
+    }
+    result["engine"] = "HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v1"
+    result["notice"] = "ارزیابی خارج از نمونه زمانی است؛ بخش ابتدایی فقط برای گرم‌کردن EMA استفاده شده و معاملات/معیارها فقط از بخش پایانی محاسبه می‌شوند. پارامترها روی این نمونه بهینه نشده‌اند؛ نتیجه تضمین آینده نیست و سفارش ایجاد نمی‌کند."
+    return result
