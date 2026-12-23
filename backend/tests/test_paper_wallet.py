@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import main as api
@@ -81,6 +81,20 @@ class PaperWalletLedgerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wallet["reserved_risk"], 0)
         self.assertEqual(wallet["ledger_entries"], 1)
         self.assertEqual(wallet["entries"][0]["trade_id"], trade_id)
+
+    async def test_strategy_sizing_uses_server_wallet_not_client_balance(self):
+        payload = api.StrategyRequest(
+            symbol="BTCUSD", interval="1h", balance=1, max_risk_pct=1
+        )
+        candles = {"candles": [], "quality": {"valid": True}, "source": "test"}
+        signal = {"signal": "wait", "tradable": False, "side": "long", "indicators": {}}
+        with patch.object(api, "market_klines", new=AsyncMock(return_value=candles)), \\
+             patch.object(api, "_technical_signal", return_value=signal) as technical, \\
+             patch.object(api, "crypto_price", new=AsyncMock(return_value={"price": 100, "quote": "USD"})), \\
+             patch.object(api, "evaluate_agents", return_value={"approved": True}):
+            result = await api.analyze_strategy(payload, x_hamrah_token="wallet-test-token")
+        self.assertEqual(technical.call_args.args[1], 10000)
+        self.assertEqual(result["paper_wallet_balance"], 10000)
 
     async def test_wallet_endpoint_requires_owner_authentication(self):
         response = await self.client.get("/api/paper/wallet")
