@@ -550,6 +550,26 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
   <div id="strategyResult" class="empty">هنوز تحلیلی اجرا نشده است.</div>
   <small class="muted">این دکمه تحلیل تکنیکال و رأی ۸ عامل را اجرا می‌کند. تحلیل چندبازاریِ مجهز به Ollama و پیش‌بینی کمکی Chronos-3 در بخش «انتخاب هوشمند بازار» اجرا می‌شود؛ وضعیت واقعی اتصال را در «موتورهای هوش مصنوعی محلی» ببین. اگر موتور قطع باشد یا AI از انتخاب خودداری کند، هیچ پیشنهاد خودکاری برای ورود تأیید نمی‌شود.</small>
  </div>
+ <div class="card" style="margin-bottom:14px;border-color:#a78bfa">
+  <strong>آزمایشگاه بک‌تست تاریخی HAMRAH</strong>
+  <p class="muted" style="font-size:11px">ارزیابی استراتژی EMA روی کندل‌های تاریخی با ورود در کندل بعدی، هزینه کارمزد و لغزش قیمت. این بخش فقط پژوهشی است و هیچ معامله‌ای ثبت نمی‌کند.</p>
+  <div class="row">
+   <div><label for="backtestSymbol">بازار</label><select id="backtestSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="XAUUSD">XAU/USD</option><option value="EURUSD">EUR/USD</option></select></div>
+   <div><label for="backtestInterval">بازه زمانی</label><select id="backtestInterval"><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
+  </div>
+  <div class="row">
+   <div><label for="backtestFast">EMA سریع</label><input id="backtestFast" type="number" min="5" max="50" value="20"></div>
+   <div><label for="backtestSlow">EMA کند</label><input id="backtestSlow" type="number" min="20" max="200" value="50"></div>
+  </div>
+  <div class="row">
+   <div><label for="backtestFee">کارمزد هر سمت (bps)</label><input id="backtestFee" type="number" min="0" max="100" step="0.5" value="10"></div>
+   <div><label for="backtestSlippage">لغزش هر سمت (bps)</label><input id="backtestSlippage" type="number" min="0" max="100" step="0.5" value="5"></div>
+  </div>
+  <label for="backtestHold">حداکثر مدت نگهداری (کندل)</label><input id="backtestHold" type="number" min="1" max="500" value="48">
+  <button id="runBacktest">اجرای بک‌تست پژوهشی</button>
+  <div id="backtestResult" class="empty">هنوز بک‌تستی اجرا نشده است.</div>
+  <small class="muted">خروجی به کیفیت داده وابسته است؛ نتایج گذشته تضمین‌کننده آینده نیستند. نسخه فعلی از استراتژی مستقل EMA استفاده می‌کند و هنوز معادل موتور سیگنال اصلی HAMRAH نیست.</small>
+ </div>
  <div class="card" style="margin-bottom:14px;border-color:#69a9ff">
   <strong>انتخاب هوشمند بازار و معاملات خودکار آزمایشی</strong>
   <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را بررسی می‌کند؛ در صورت اتصال Ollama، هوش مصنوعی فقط از میان فرصت‌های تأییدشده توسط هشت عامل و موتور ریسک بهترین گزینه را انتخاب می‌کند. Chronos-3 در صورت اتصال، پیش‌بینی احتمالی قیمت بسته‌شدن را به‌عنوان دادهٔ کمکی ارائه می‌کند. فقط یک معامله مجازی باز می‌شود.</p>
@@ -1269,6 +1289,52 @@ document.addEventListener('click', async (event) => {
   field.value='';
  }
  send.addEventListener('click',sendCommand);field.addEventListener('keydown',e=>{if(e.key==='Enter')sendCommand()});
+})();
+</script>
+
+
+<script>
+/* Owner-authenticated historical research backtest panel. No trade submission path. */
+(()=>{
+ const byId=id=>document.getElementById(id);
+ const button=byId('runBacktest'),out=byId('backtestResult');
+ if(!button||!out)return;
+ button.addEventListener('click',async()=>{
+  const fast=Number(byId('backtestFast').value),slow=Number(byId('backtestSlow').value);
+  const fee=Number(byId('backtestFee').value),slippage=Number(byId('backtestSlippage').value);
+  const hold=Number(byId('backtestHold').value);
+  if(!(Number.isInteger(fast)&&Number.isInteger(slow)&&fast>=5&&fast<slow&&slow<=200)){
+   out.textContent='مقادیر EMA نامعتبر است؛ EMA سریع باید کمتر از EMA کند باشد.';return;
+  }
+  if(!Number.isFinite(fee)||fee<0||fee>100||!Number.isFinite(slippage)||slippage<0||slippage>100||!Number.isInteger(hold)||hold<1||hold>500){
+   out.textContent='کارمزد، لغزش یا مدت نگهداری خارج از محدوده مجاز است.';return;
+  }
+  button.disabled=true;out.textContent='در حال دریافت کندل‌ها، بررسی کیفیت داده و اجرای بک‌تست…';
+  try{
+   const base=(typeof apiBase==='function'?apiBase():'https://hamrah-ai-trader-api.onrender.com').replace(/\/+$/,'');
+   const response=await fetch(base+'/api/research/backtest',{
+    method:'POST',cache:'no-store',credentials:'include',
+    headers:hamrahHeaders({'Content-Type':'application/json'}),
+    body:JSON.stringify({symbol:byId('backtestSymbol').value,interval:byId('backtestInterval').value,
+     fast_ema:fast,slow_ema:slow,fee_bps:fee,slippage_bps:slippage,max_hold_bars:hold})
+   });
+   const data=await response.json();
+   if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:JSON.stringify(data.detail||data));
+   const m=data.metrics||{},q=data.data_quality||{};
+   const pct=v=>Number.isFinite(Number(v))?Number(v).toFixed(2)+'٪':'—';
+   out.textContent=[
+    'بازار: '+data.symbol+' · بازه: '+data.interval+' · منبع: '+(data.data_source||'—'),
+    'کیفیت داده: '+(q.score??'—')+'/100 · کندل معتبر: '+(q.valid_count??'—')+'/'+(q.count??'—')+' · شکاف: '+(q.gap_count??'—'),
+    'تعداد معاملات: '+(m.trade_count??0)+' · نرخ برد: '+pct(m.win_rate_pct),
+    'بازده خالص: '+pct(m.net_return_pct)+' · افت سرمایه حداکثر: '+pct(m.max_drawdown_pct),
+    'Profit Factor: '+(m.profit_factor??'—')+' · امید ریاضی: '+pct(m.expectancy_pct),
+    'هزینه رفت‌وبرگشت فرضی: '+(data.assumptions?.round_trip_cost_bps??'—')+' bps',
+    'موتور: '+(data.engine||'—'),
+    data.notice||''
+   ].join('\n');
+  }catch(error){out.textContent='بک‌تست اجرا نشد: '+String(error.message||error);}
+  finally{button.disabled=false;}
+ });
 })();
 </script>
 
