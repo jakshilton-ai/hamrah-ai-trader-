@@ -78,6 +78,11 @@ def _valid_owner_session(token: str | None) -> bool:
         return False
 
 
+def _origin_allowed(request: Request) -> bool:
+    origin = (request.headers.get("origin") or "").rstrip("/")
+    return bool(origin and origin in {item.rstrip("/") for item in CORS_ORIGINS})
+
+
 @app.middleware("http")
 async def owner_only_api(request, call_next):
     """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
@@ -97,6 +102,9 @@ async def owner_only_api(request, call_next):
             from fastapi.responses import JSONResponse
             return JSONResponse(status_code=401, content={"detail": "HAMRAH PRIME is locked. Owner authentication is required."})
         if session_ok and not header_ok:
+            if request.method in ("POST", "DELETE", "PUT", "PATCH") and not _origin_allowed(request):
+                from fastapi.responses import JSONResponse
+                return JSONResponse(status_code=403, content={"detail": "Cross-site owner request rejected."})
             # Existing route-level checks consume X-Hamrah-Token; inject it only
             # after the opaque cookie has been validated server-side.
             request.scope["headers"] = list(request.scope["headers"]) + [
@@ -366,6 +374,8 @@ def read_owner_session(request: Request):
 @app.delete("/api/auth/session")
 def revoke_owner_session(request: Request):
     token = request.cookies.get(OWNER_SESSION_COOKIE)
+    if token and not _origin_allowed(request):
+        raise HTTPException(403, "Cross-site owner logout rejected.")
     if token:
         with db() as con:
             con.execute(
