@@ -24,7 +24,7 @@ try:
 except ModuleNotFoundError:
     psycopg = None
     dict_row = None
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
@@ -356,7 +356,7 @@ def create_owner_session(x_hamrah_token: str | None = Header(default=None)):
 
 
 @app.get("/api/auth/session")
-def read_owner_session(request):
+def read_owner_session(request: Request):
     token = request.cookies.get(OWNER_SESSION_COOKIE)
     if not _valid_owner_session(token):
         raise HTTPException(401, "Owner session is missing, expired, or revoked.")
@@ -364,7 +364,7 @@ def read_owner_session(request):
 
 
 @app.delete("/api/auth/session")
-def revoke_owner_session(request):
+def revoke_owner_session(request: Request):
     token = request.cookies.get(OWNER_SESSION_COOKIE)
     if token:
         with db() as con:
