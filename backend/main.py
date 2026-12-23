@@ -176,6 +176,10 @@ def init_db() -> None:
                 token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL, revoked_at TEXT
             )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS owner_memory (
+                id BIGSERIAL PRIMARY KEY, category TEXT NOT NULL, title TEXT NOT NULL,
+                content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            )""")
             con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
                 id BIGSERIAL PRIMARY KEY, agent TEXT NOT NULL, market TEXT NOT NULL,
                 symbol TEXT, observed_at TEXT NOT NULL, source TEXT NOT NULL,
@@ -196,6 +200,10 @@ def init_db() -> None:
             con.execute("""CREATE TABLE IF NOT EXISTS owner_sessions (
                 token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL, revoked_at TEXT
+            )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS owner_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, title TEXT NOT NULL,
+                content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
             con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, market TEXT NOT NULL,
@@ -407,6 +415,12 @@ def health():
             "live_trading": False, "database": "postgresql" if USE_POSTGRES else "sqlite"}
 
 
+class OwnerMemoryRequest(APIInputModel):
+    category: Literal["instruction", "decision", "preference", "project", "note"]
+    title: str = Field(min_length=1, max_length=100)
+    content: str = Field(min_length=1, max_length=10000)
+
+
 class ResearchObservationRequest(APIInputModel):
     agent: Literal["market_intelligence", "trader_intelligence"]
     market: str = Field(default="Unknown", max_length=40)
@@ -424,6 +438,65 @@ def authorize_research_worker(supplied: str | None) -> None:
     expected = os.getenv("AI_WORKER_TOKEN", "")
     if not expected or not supplied or not secrets.compare_digest(supplied, expected):
         raise HTTPException(401, "Research worker authentication failed.")
+
+
+@app.get("/api/owner/memory")
+def list_owner_memory(limit: int = 50, category: str | None = None,
+                      x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    limit = max(1, min(int(limit), 100))
+    allowed = {"instruction", "decision", "preference", "project", "note"}
+    if category is not None and category not in allowed:
+        raise HTTPException(422, "Invalid owner memory category.")
+    with db() as con:
+        if category:
+            rows = con.execute(
+                "SELECT id,category,title,content,created_at,updated_at FROM owner_memory WHERE category=? ORDER BY id DESC LIMIT ?",
+                (category, limit)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT id,category,title,content,created_at,updated_at FROM owner_memory ORDER BY id DESC LIMIT ?",
+                (limit,)
+            ).fetchall()
+        count = con.execute("SELECT COUNT(*) AS total FROM owner_memory").fetchone()["total"]
+    return {"items": [dict(row) for row in rows], "total": count, "as_of": now_iso()}
+
+
+@app.post("/api/owner/memory")
+def create_owner_memory(payload: OwnerMemoryRequest,
+                        x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    title, content = payload.title.strip(), payload.content.strip()
+    if not title or not content:
+        raise HTTPException(422, "Title and content must not be blank.")
+    timestamp = now_iso()
+    with db() as con:
+        cur = con.execute(
+            "INSERT INTO owner_memory (category,title,content,created_at,updated_at) VALUES (?,?,?,?,?)",
+            (payload.category, title, content, timestamp, timestamp)
+        )
+        memory_id = cur.lastrowid
+        if memory_id is None:
+            row = con.execute(
+                "SELECT id FROM owner_memory WHERE category=? AND title=? AND created_at=? ORDER BY id DESC LIMIT 1",
+                (payload.category, title, timestamp)
+            ).fetchone()
+            memory_id = row["id"] if row else None
+    return {"stored": True, "id": memory_id, "category": payload.category,
+            "title": title, "created_at": timestamp}
+
+
+@app.delete("/api/owner/memory/{memory_id}")
+def delete_owner_memory(memory_id: int,
+                        x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    with db() as con:
+        cur = con.execute("DELETE FROM owner_memory WHERE id=?", (memory_id,))
+        deleted = cur.rowcount > 0
+    if not deleted:
+        raise HTTPException(404, "Owner memory entry not found.")
+    return {"deleted": True, "id": memory_id}
 
 
 @app.post("/api/research/observations")
