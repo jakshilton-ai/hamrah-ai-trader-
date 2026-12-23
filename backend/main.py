@@ -248,8 +248,9 @@ def init_db() -> None:
             id INTEGER PRIMARY KEY, initial_balance DOUBLE PRECISION NOT NULL,
             currency TEXT NOT NULL, created_at TEXT NOT NULL
         )""")
-        con.execute("""CREATE TABLE IF NOT EXISTS paper_wallet_ledger (
-            id INTEGER PRIMARY KEY, trade_id INTEGER UNIQUE, entry_type TEXT NOT NULL,
+        ledger_id_type = "BIGSERIAL PRIMARY KEY" if USE_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        con.execute(f"""CREATE TABLE IF NOT EXISTS paper_wallet_ledger (
+            id {ledger_id_type}, trade_id INTEGER UNIQUE, entry_type TEXT NOT NULL,
             amount DOUBLE PRECISION NOT NULL, description TEXT NOT NULL,
             created_at TEXT NOT NULL
         )""")
