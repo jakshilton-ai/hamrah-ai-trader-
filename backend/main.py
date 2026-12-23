@@ -1019,8 +1019,18 @@ async def analyze_strategy(
     x_hamrah_token: str | None = Header(default=None)
 ):
     authorize_dashboard(x_hamrah_token)
+    # Strategy sizing must use the server-owned paper wallet, never a client-supplied balance.
+    with db() as con:
+        wallet_account = con.execute(
+            "SELECT initial_balance FROM paper_wallet_accounts WHERE id=1"
+        ).fetchone()
+        wallet_pnl = con.execute(
+            "SELECT COALESCE(SUM(amount),0) AS total FROM paper_wallet_ledger"
+        ).fetchone()["total"]
+    wallet_balance = float(wallet_account["initial_balance"]) + float(wallet_pnl)
     candles_result = await market_klines(payload.symbol, payload.interval, 128)
-    result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
+    result = _technical_signal(candles_result["candles"], wallet_balance, payload.max_risk_pct)
+    result["paper_wallet_balance"] = round(wallet_balance, 8)
     result["data_quality"] = candles_result.get("quality", {})
     result["data_source"] = candles_result.get("source")
 
@@ -1077,17 +1087,17 @@ async def analyze_strategy(
         result["stop_loss"] = round(entry-distance if side == "long" else entry+distance, 8)
         result["take_profit"] = round(entry+2*distance if side == "long" else entry-2*distance, 8)
         actual_risk_per_unit = abs(entry - result["stop_loss"])
-        raw_size = (payload.balance*payload.max_risk_pct/100) / actual_risk_per_unit
+        raw_size = (wallet_balance*payload.max_risk_pct/100) / actual_risk_per_unit
         # Conservative paper-only sizing: never exceed 1x notional versus virtual balance.
-        raw_size = min(raw_size, payload.balance / entry)
+        raw_size = min(raw_size, wallet_balance / entry)
         result["size"] = math.floor(raw_size * 100000000) / 100000000
         result["risk_amount"] = round(actual_risk_per_unit * result["size"], 8)
         if result["size"] <= 0:
             result["tradable"] = False
-            result["reason"] = "Position size is too small for the virtual $1 balance."
+            result["reason"] = "Position size is too small for the virtual wallet balance."
     # Eight deterministic specialist agents review every candidate. A failed
     # consensus or risk gate can veto a signal, never increase its risk.
-    multi_agent = evaluate_agents(result, payload.balance, payload.max_risk_pct)
+    multi_agent = evaluate_agents(result, wallet_balance, payload.max_risk_pct)
     result["multi_agent"] = multi_agent
     if not multi_agent["approved"]:
         result["tradable"] = False
