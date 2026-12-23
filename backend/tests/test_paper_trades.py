@@ -131,6 +131,10 @@ class PaperTradeAPIIntegrationTests(unittest.IsolatedAsyncioTestCase):
             api, "authorize_dashboard", lambda token: None
         )
         self.auth_patcher.start()
+        self.env_patcher = patch.dict(
+            "os.environ", {"AI_DASHBOARD_TOKEN": "integration-test-token"}
+        )
+        self.env_patcher.start()
 
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=api.app),
@@ -140,6 +144,7 @@ class PaperTradeAPIIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         await self.client.aclose()
         self.auth_patcher.stop()
+        self.env_patcher.stop()
 
         api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH = self.original_settings
         self.tmp.cleanup()
@@ -331,6 +336,32 @@ class FiniteInputValidationTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(ValidationError):
                     api.CloseTradeRequest(exit_price=value)
+
+
+class OwnerGlobalAPIGateTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app),
+            base_url="http://test",
+        )
+        self.token_patcher = patch.dict(
+            "os.environ", {"AI_DASHBOARD_TOKEN": "owner-gate-test-token"}
+        )
+        self.token_patcher.start()
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.token_patcher.stop()
+
+    async def test_public_market_api_is_locked_without_owner_token(self):
+        response = await self.client.get("/api/markets")
+        self.assertEqual(response.status_code, 401)
+        self.assertIn("Owner authentication", response.json()["detail"])
+
+    async def test_health_check_remains_available_without_owner_token(self):
+        response = await self.client.get("/api/health")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.json()["live_trading"])
 
 
 if __name__ == "__main__":
