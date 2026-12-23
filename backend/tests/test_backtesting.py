@@ -32,6 +32,21 @@ class BacktestTests(unittest.TestCase):
         self.assertFalse(evaluation["parameter_fitting"])
         self.assertTrue(all(t["entry_index"] > evaluation["first_evaluation_index"] for t in result["trades"]))
 
+    def test_holdout_includes_same_window_buy_and_hold_benchmark(self):
+        rows=self.candles(240)
+        result=run_ema_holdout_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        benchmark=result["benchmark"]
+        split=result["evaluation"]["first_evaluation_index"]
+        cost=(8+4)/10000
+        expected=((rows[-1]["close"]*(1-cost))/(rows[split+1]["open"]*(1+cost))-1)*100
+        self.assertEqual(benchmark["name"],"buy_and_hold")
+        self.assertTrue(benchmark["same_evaluation_window"])
+        self.assertEqual(benchmark["entry_index"],split+1)
+        self.assertEqual(benchmark["exit_index"],len(rows)-1)
+        self.assertAlmostEqual(benchmark["net_return_pct"],expected,places=4)
+        self.assertAlmostEqual(result["comparison"]["strategy_minus_buy_hold_pct_points"],
+                               result["metrics"]["net_return_pct"]-benchmark["net_return_pct"],places=4)
+
     def test_holdout_rejects_too_short_or_invalid_fraction(self):
         with self.assertRaises(ValueError):
             run_ema_holdout_backtest(self.candles(80),fast=8,slow=30)
