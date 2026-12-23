@@ -95,7 +95,7 @@ export class HamrahBridge extends DurableObject {
     }
 
     const id = crypto.randomUUID();
-    const timeoutMs = job.path === "/health" ? 5200 : 145000;
+    const timeoutMs = job.path === "/health" ? 15000 : 145000;
     let timer;
     const result = new Promise((resolve, reject) => {
       timer = setTimeout(() => {
