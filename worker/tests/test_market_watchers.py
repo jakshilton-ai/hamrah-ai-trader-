@@ -1153,7 +1153,7 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_owner_context_failure_keeps_previous_cache(self):
         mw._OWNER_CONTEXT_CACHE = "- [instruction] Safety: Live trading stays disabled."
-        mw._OWNER_CONTEXT_CACHE_AT = 0.0
+        mw._OWNER_CONTEXT_CACHE_AT = -1_000_000_000.0
 
         with patch.object(mw, "TOKEN", "worker-secret"), \
              patch.object(mw, "API_BASE", "https://api.example.test"), \
