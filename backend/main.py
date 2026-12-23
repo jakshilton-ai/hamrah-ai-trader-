@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from backtesting import run_ema_backtest
+from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 
@@ -296,8 +297,7 @@ async def market_item(client: httpx.AsyncClient, market: str, symbol: str, gette
     try:
         data = await getter(client)
         return {"market": market, "symbol": symbol, **data,
-                "status": "live", "updated_at": now_iso(), "error": None}
-    except Exception as exc:
+                "status": "live", "updated_at": now_iso(), "error": None}    except Exception as exc:
         return {"market": market, "symbol": symbol, "price": None, "quote": None,
                 "source": None, "status": "unavailable", "updated_at": now_iso(),
                 "error": str(exc)[:180]}
@@ -596,8 +596,7 @@ def research_memory(limit: int = 30, agent: str | None = None,
             item.pop("data_json", None)
         items.append(item)
     return {"items": items, "counts": {r["agent"]: r["total"] for r in counts},
-            "database": "postgresql" if USE_POSTGRES else "sqlite",
-            "as_of": now_iso()}
+            "database": "postgresql" if USE_POSTGRES else "sqlite",            "as_of": now_iso()}
 
 
 @app.get("/api/markets")
@@ -896,8 +895,7 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     macd_series = []
     for i in range(26, len(closes)+1):
         sample = closes[:i]
-        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))
-    macd_signal = _ema(macd_series[-30:], 9)
+        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))    macd_signal = _ema(macd_series[-30:], 9)
     macd_hist = macd_line - macd_signal
     avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
     volume_ratio = volumes[-1] / avg_volume if avg_volume > 0 else 1.0
@@ -935,6 +933,42 @@ async def analyze_strategy(
     result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
     result["data_quality"] = candles_result.get("quality", {})
     result["data_source"] = candles_result.get("source")
+
+    # A directional candidate must agree with every configured higher timeframe.
+    if result.get("signal") in ("long", "short"):
+        if payload.interval == "15m":
+            higher_intervals = ("1h", "4h")
+        elif payload.interval == "1h":
+            higher_intervals = ("4h", "1d") if payload.symbol in ("BTCUSD", "ETHUSD") else ("1d",)
+        elif payload.interval == "4h":
+            higher_intervals = ("1d",) if payload.symbol in ("BTCUSD", "ETHUSD") else ()
+        else:
+            higher_intervals = ()
+        if higher_intervals:
+            fetched = await asyncio.gather(
+                *(market_klines(payload.symbol, frame, 128) for frame in higher_intervals),
+                return_exceptions=True,
+            )
+            higher_candles = {
+                frame: (item["candles"] if isinstance(item, dict) else None)
+                for frame, item in zip(higher_intervals, fetched)
+            }
+        else:
+            higher_candles = {}
+        mtf = assess_multi_timeframe(result["signal"], higher_candles)
+    else:
+        mtf = {
+            "status": "not_evaluated",
+            "confirmed": False,
+            "timeframes": {},
+            "reason": "Primary strategy did not produce a directional candidate.",
+        }
+    result["multi_timeframe"] = mtf
+    if result.get("tradable") and not mtf["confirmed"]:
+        result["tradable"] = False
+        result["signal"] = "wait"
+        result["reason"] = "تأیید چندبازه‌ای دریافت نشد: " + mtf["reason"]
+
     async with httpx.AsyncClient(timeout=8.0) as client:
         if payload.symbol in ("BTCUSD", "ETHUSD"):
             quote = await crypto_price(client, payload.symbol)
