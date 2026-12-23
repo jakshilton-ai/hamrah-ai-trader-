@@ -53,7 +53,7 @@ app.add_middleware(
     allow_credentials=True, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
 )
 
-OWNER_SESSION_COOKIE = "hamrah_owner_session"
+OWNER_SESSION_COOKIE = "__Host-hamrah_owner_session"
 OWNER_SESSION_HOURS = 8
 
 
@@ -364,6 +364,9 @@ def create_owner_session(x_hamrah_token: str | None = Header(default=None)):
         OWNER_SESSION_COOKIE, token, max_age=OWNER_SESSION_HOURS * 3600,
         httponly=True, secure=True, samesite="none", path="/"
     )
+    # Partitioned cookies (CHIPS) allow the dashboard's cross-site API cookie
+    # to remain isolated to the GitHub Pages top-level site in modern browsers.
+    response.headers["set-cookie"] = response.headers["set-cookie"] + "; Partitioned"
     return response
 
 
@@ -389,6 +392,7 @@ def revoke_owner_session(request: Request):
     from fastapi.responses import JSONResponse
     response = JSONResponse({"authenticated": False})
     response.delete_cookie(OWNER_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="none")
+    response.headers["set-cookie"] = response.headers["set-cookie"] + "; Partitioned"
     return response
 
 
