@@ -82,18 +82,62 @@ async def run_agency_review(evidence: dict[str, Any]) -> dict[str, Any]:
     """Run three bounded specialist prompt calls; abstain if any critical role fails."""
     trace_id = str(uuid.uuid4())
     # Whitelist the evidence envelope; caller controls no system prompt or tool routing.
+    observations = evidence.get("observations", {})
+    observations = observations if isinstance(observations, dict) else {}
+    candidate = observations.get("candidate", {})
+    candidate = candidate if isinstance(candidate, dict) else {}
+    indicators = candidate.get("indicators", {})
+    indicators = indicators if isinstance(indicators, dict) else {}
+    multi_agent = candidate.get("multi_agent", {})
+    multi_agent = multi_agent if isinstance(multi_agent, dict) else {}
+    kronos = observations.get("kronos", candidate.get("kronos", {}))
+    kronos = kronos if isinstance(kronos, dict) else {}
+    # Send only decision-relevant, bounded facts. The worker accepts at most
+    # 4000 characters; keep a safety margin for the prompt wrapper.
+    compact_candidate = {
+        key: candidate.get(key) for key in (
+            "signal", "side", "confidence", "entry_reference", "stop_loss",
+            "take_profit", "risk_reward", "tradable", "strategy", "symbol"
+        ) if key in candidate
+    }
+    compact_candidate["indicators"] = {
+        key: indicators.get(key) for key in (
+            "ema20", "ema50", "rsi14", "atr14", "macd_histogram", "volume_ratio"
+        ) if key in indicators
+    }
+    score = candidate.get("score")
+    if isinstance(score, dict):
+        compact_candidate["score"] = {k: score.get(k) for k in ("long", "short") if k in score}
+    consensus = multi_agent.get("consensus")
+    if consensus is not None:
+        compact_candidate["specialist_consensus"] = str(consensus)[:160]
+    risk_gate = multi_agent.get("risk_gate")
+    if risk_gate is not None:
+        compact_candidate["risk_gate"] = str(risk_gate)[:160]
+    compact_kronos = {
+        key: kronos.get(key) for key in ("signal", "change_pct", "direction", "confidence")
+        if key in kronos
+    }
     safe_evidence = {
         "market": str(evidence.get("market", "unknown"))[:40],
         "symbol": str(evidence.get("symbol", "unknown"))[:24],
         "timeframe": str(evidence.get("timeframe", "unknown"))[:20],
         "observed_at": str(evidence.get("observed_at", ""))[:80],
         "source": str(evidence.get("source", ""))[:180],
-        "observations": evidence.get("observations", {}),
+        "observations": {
+            "candidate": compact_candidate,
+            "selection": {
+                key: observations.get("selection", {}).get(key)
+                for key in ("mode", "summary") if isinstance(observations.get("selection"), dict)
+                and key in observations.get("selection", {})
+            },
+            "kronos": compact_kronos,
+        },
     }
-    encoded = json.dumps(safe_evidence, ensure_ascii=False, default=str)
-    if len(encoded) > 12000:
+    encoded = json.dumps(safe_evidence, ensure_ascii=False, separators=(",", ":"), default=str)
+    if len(encoded) > 3000:
         return {"trace_id": trace_id, "status": "rejected", "recommendation": "wait",
-                "reason": "evidence_too_large", "agents": []}
+                "reason": "compacted_evidence_too_large", "agents": []}
     tasks = [
         _run_specialist(role, system, safe_evidence)
         for role, system in SPECIALISTS.items()
