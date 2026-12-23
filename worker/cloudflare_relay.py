@@ -51,17 +51,24 @@ def websocket_url() -> str:
     raise ValueError("HAMRAH_BRIDGE_URL must start with https:// or http://")
 
 
-async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws) -> None:
+async def send_packet(ws, send_lock: asyncio.Lock, packet: dict[str, Any]) -> None:
+    """Serialize WebSocket writes; concurrent sends can close the relay."""
+    message = json.dumps(packet, ensure_ascii=False, separators=(",", ":"))
+    async with send_lock:
+        await ws.send(message)
+
+
+async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws, send_lock: asyncio.Lock) -> None:
     request_id = packet.get("id")
     path = packet.get("path")
     method = packet.get("method")
     if packet.get("type") != "request" or not isinstance(request_id, str):
         return
     if path not in ALLOWED or ALLOWED[path] != method:
-        await ws.send(json.dumps({
+        await send_packet(ws, send_lock, {
             "type": "response", "id": request_id, "status": 400,
             "body": {"error": "Relay rejected unsupported operation", "live_trading": False},
-        }))
+        })
         return
     try:
         response = await client.request(
@@ -73,6 +80,8 @@ async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws) -
             body = response.json()
         except ValueError:
             body = {"detail": response.text[:2000]}
+        if response.status_code == 422:
+            LOG.warning("Local worker validation failed for %s: %s", path, str(body)[:1200])
         result = {"type": "response", "id": request_id, "status": response.status_code, "body": body}
     except Exception as exc:
         LOG.warning("Local worker request failed: %s", type(exc).__name__)
@@ -80,7 +89,7 @@ async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws) -
             "type": "response", "id": request_id, "status": 502,
             "body": {"error": "Local HAMRAH worker request failed", "live_trading": False},
         }
-    await ws.send(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    await send_packet(ws, send_lock, result)
 
 
 async def run_connection() -> None:
@@ -94,13 +103,24 @@ async def run_connection() -> None:
         ) as ws:
             LOG.info("Connected to HAMRAH Cloudflare bridge")
             active: set[asyncio.Task] = set()
+            send_lock = asyncio.Lock()
+
+            def task_done(task: asyncio.Task) -> None:
+                active.discard(task)
+                try:
+                    task.result()
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:
+                    LOG.warning("Relay request task failed: %s", type(exc).__name__)
+
             async for raw in ws:
                 try:
                     packet = json.loads(raw)
                     if isinstance(packet, dict):
-                        task = asyncio.create_task(handle_packet(packet, client, ws))
+                        task = asyncio.create_task(handle_packet(packet, client, ws, send_lock))
                         active.add(task)
-                        task.add_done_callback(active.discard)
+                        task.add_done_callback(task_done)
                 except (json.JSONDecodeError, TypeError):
                     LOG.warning("Ignored malformed bridge packet")
 
@@ -118,7 +138,13 @@ async def main() -> None:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            LOG.warning("Bridge disconnected (%s); retrying in %ss", type(exc).__name__, delay)
+            detail = ""
+            if isinstance(exc, Exception):
+                code = getattr(exc, "code", None)
+                reason = getattr(exc, "reason", None)
+                if code is not None or reason:
+                    detail = f" (code={code}, reason={str(reason)[:160]})"
+            LOG.warning("Bridge disconnected (%s)%s; retrying in %ss", type(exc).__name__, detail, delay)
             await asyncio.sleep(delay + random.random())
             delay = min(delay * 2, 60)
 
