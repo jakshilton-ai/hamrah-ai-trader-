@@ -9,6 +9,9 @@ import math
 import os
 import sqlite3
 import secrets
+import hashlib
+import hmac
+import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,7 +26,7 @@ try:
 except ModuleNotFoundError:
     psycopg = None
     dict_row = None
-from fastapi import FastAPI, HTTPException, Header
+from fastapi import FastAPI, HTTPException, Header, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
@@ -49,7 +52,7 @@ app = FastAPI(title="HAMRAH AI TRADER API", version=APP_VERSION,
               description="Market data and simulated paper trading only. No live order execution.")
 app.add_middleware(
     CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
+    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"], allow_credentials=True
 )
 
 @app.middleware("http")
@@ -58,18 +61,20 @@ async def owner_only_api(request, call_next):
     Health and the separately authenticated research-worker ingest remain exempt.
     """
     path = request.url.path
-    if (path.startswith("/api/") and path != "/api/health"
-            and path != "/api/research/observations"
+    if (path.startswith("/api/") and path not in {"/api/health", "/api/auth/session", "/api/auth/logout", "/api/research/observations"}
             and request.method != "OPTIONS"):
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
         supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
+        cookie = request.cookies.get("hamrah_owner_session", "")
         if not expected:
             from fastapi.responses import JSONResponse
             return JSONResponse(
                 status_code=503,
                 content={"detail": "HAMRAH owner access is not configured on the server."}
             )
-        if not supplied or not secrets.compare_digest(supplied, expected):
+        if supplied and secrets.compare_digest(supplied, expected):
+            return await call_next(request)
+        if not _valid_owner_session(cookie, expected):
             from fastapi.responses import JSONResponse
             return JSONResponse(
                 status_code=401,
@@ -77,6 +82,39 @@ async def owner_only_api(request, call_next):
             )
     return await call_next(request)
 
+
+OWNER_SESSION_COOKIE = "hamrah_owner_session"
+OWNER_SESSION_MAX_AGE = 8 * 60 * 60
+
+def _owner_session_signature(timestamp: str, token: str) -> str:
+    return hmac.new(token.encode("utf-8"), ("hamrah-owner-session:" + timestamp).encode("utf-8"), hashlib.sha256).hexdigest()
+
+def _valid_owner_session(value: str, token: str) -> bool:
+    try:
+        timestamp, signature = value.split(".", 1)
+        age = int(time.time()) - int(timestamp)
+        return 0 <= age <= OWNER_SESSION_MAX_AGE and secrets.compare_digest(signature, _owner_session_signature(timestamp, token))
+    except (ValueError, TypeError):
+        return False
+
+@app.post("/api/auth/session")
+def create_owner_session(request: Request, response: Response):
+    expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
+    supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
+    if not expected:
+        raise HTTPException(503, "Owner authentication is not configured.")
+    if not supplied or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(401, "Owner authentication failed.")
+    timestamp = str(int(time.time()))
+    response.set_cookie(OWNER_SESSION_COOKIE, timestamp + "." + _owner_session_signature(timestamp, expected),
+                        max_age=OWNER_SESSION_MAX_AGE, httponly=True, secure=True,
+                        samesite="strict", path="/")
+    return {"authenticated": True, "expires_in": OWNER_SESSION_MAX_AGE}
+
+@app.post("/api/auth/logout")
+def revoke_owner_session(response: Response):
+    response.delete_cookie(OWNER_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    return {"authenticated": False}
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
