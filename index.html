@@ -43,9 +43,74 @@
  @media(max-width:850px){.ai-sidebar #aiPanel .ollama-output{min-height:160px;max-height:360px}}
  @media(max-width:850px){.workspace-layout{grid-template-columns:minmax(0,1fr)}.ai-sidebar{position:relative;top:auto;max-height:none;overflow:visible;order:0}.workspace-main{order:1}}
 
+
+.owner-gate{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 35%,#123b63 0%,#07111f 55%,#030812 100%);color:#edf6ff}
+.owner-gate-card{width:min(440px,100%);padding:28px;border:1px solid #2479b4;border-radius:22px;background:linear-gradient(160deg,#102b45ee,#071625f5);box-shadow:0 0 45px #087ac455, inset 0 0 24px #0c5a8422;text-align:center}
+.owner-gate-emblem{width:76px;height:76px;margin:0 auto 16px;border:1px solid #31bfff;border-radius:50%;display:grid;place-items:center;font-size:36px;color:#65d7ff;box-shadow:0 0 28px #149ce888,inset 0 0 18px #149ce844}
+.owner-gate-card h1{margin:0;font-size:24px;letter-spacing:2px;color:#8ce4ff;text-shadow:0 0 16px #149ce8}
+.owner-gate-card p{color:#a9c4da;font-size:13px;margin:8px 0 20px}
+.owner-gate-card label{display:block;text-align:right}
+.owner-gate-card input{margin:7px 0 12px}
+.owner-gate-card button{width:100%;background:linear-gradient(90deg,#087fba,#19b9e8);color:#03121d;box-shadow:0 0 18px #119bd966}
+.owner-gate-error{min-height:22px;color:#ff9ca8;font-size:12px;margin-top:10px}
+.owner-gate-foot{font-size:10px;color:#6f8da8;margin-top:18px}
+body:not(.owner-authenticated) .wrap{visibility:hidden}
+body.owner-authenticated .owner-gate{display:none}
 </style>
 </head>
 <body>
+<section class="owner-gate" id="ownerGate" aria-label="ورود امن مالک HAMRAH PRIME">
+ <div class="owner-gate-card">
+  <div class="owner-gate-emblem">⌁</div>
+  <h1>HAMRAH PRIME</h1>
+  <p>مرکز فرماندهی خصوصی · دسترسی فقط برای مالک مجاز</p>
+  <form id="ownerLoginForm">
+   <label for="ownerToken">کلید امنیتی مالک</label>
+   <input id="ownerToken" type="password" autocomplete="current-password" placeholder="کلید خصوصی داشبورد را وارد کن" required>
+   <button type="submit" id="ownerLoginButton">احراز هویت و ورود</button>
+  </form>
+  <div class="owner-gate-error" id="ownerLoginError" role="alert"></div>
+  <div class="owner-gate-foot">ارتباط رمزنگاری‌شده · هیچ حساب عمومی فعالی وجود ندارد</div>
+ </div>
+</section>
+<script>
+(function(){
+ const KEY='hamrah_ai_dashboard_token_v1';
+ const form=document.getElementById('ownerLoginForm');
+ const field=document.getElementById('ownerToken');
+ const button=document.getElementById('ownerLoginButton');
+ const error=document.getElementById('ownerLoginError');
+ const api='https://hamrah-ai-trader-api.onrender.com';
+ const originalFetch=window.fetch.bind(window);
+ window.fetch=function(input,init){
+  const url=typeof input==='string'?input:(input&&input.url)||'';
+  if(url.includes('/api/')){
+   const headers=new Headers((init&&init.headers)||(input instanceof Request?input.headers:undefined));
+   const token=localStorage.getItem(KEY)||'';
+   if(token&&!headers.has('X-Hamrah-Token'))headers.set('X-Hamrah-Token',token);
+   init={...(init||{}),headers};
+  }
+  return originalFetch(input,init);
+ };
+ async function verify(token){
+  const response=await originalFetch(api+'/api/risk/config',{cache:'no-store',headers:{'X-Hamrah-Token':token}});
+  if(!response.ok)throw new Error(response.status===401?'کلید مالک معتبر نیست.':'سرور احراز هویت را نپذیرفت: HTTP '+response.status);
+  const data=await response.json();
+  if(data.live_trading!==false)throw new Error('وضعیت ایمن سرور تأیید نشد؛ ورود متوقف شد.');
+  return true;
+ }
+ function unlock(token){localStorage.setItem(KEY,token);document.body.classList.add('owner-authenticated');field.value='';error.textContent='';}
+ form.addEventListener('submit',async function(event){
+  event.preventDefault();const token=field.value.trim();if(!token)return;
+  button.disabled=true;button.textContent='در حال احراز هویت…';error.textContent='';
+  try{await verify(token);unlock(token);}
+  catch(e){error.textContent=String(e.message||e);localStorage.removeItem(KEY);}
+  finally{button.disabled=false;button.textContent='احراز هویت و ورود';}
+ });
+ const saved=localStorage.getItem(KEY);
+ if(saved){verify(saved).then(()=>unlock(saved)).catch(()=>{localStorage.removeItem(KEY);error.textContent='نشست قبلی معتبر نیست؛ دوباره با کلید مالک وارد شو.';});}
+})();
+</script>
 <div class="wrap">
 <header class="top">
  <div class="brand"><div class="logo">H</div><div><h1>HAMRAH AI TRADER</h1><small>نسخه اولیه همراه‌یار معاملاتی</small></div></div>
