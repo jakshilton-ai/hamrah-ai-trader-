@@ -107,7 +107,11 @@ async def owner_only_api(request, call_next):
                 return JSONResponse(status_code=403, content={"detail": "Cross-site owner request rejected."})
             # Existing route-level checks consume X-Hamrah-Token; inject it only
             # after the opaque cookie has been validated server-side.
-            request.scope["headers"] = list(request.scope["headers"]) + [
+            clean_headers = [
+                (name, value) for name, value in request.scope["headers"]
+                if name.lower() != b"x-hamrah-token"
+            ]
+            request.scope["headers"] = clean_headers + [
                 (b"x-hamrah-token", expected.encode("utf-8"))
             ]
     return await call_next(request)
