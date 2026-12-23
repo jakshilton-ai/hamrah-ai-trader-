@@ -18,12 +18,20 @@ def choose_ai_candidate(candidates: list[dict[str, Any]], ai_result: dict[str, A
     if ai_result.get("mode") == "ollama_ai":
         if selected_symbol in eligible:
             selected = eligible[selected_symbol]
+            signal = str(selected.get("signal") or "wait").lower()
+            signal_label = {"long": "خرید/صعودی", "short": "فروش/نزولی", "wait": "انتظار"}.get(signal, "نامشخص")
+            confidence = selected.get("confidence")
+            confidence_text = f"{confidence:g}٪" if isinstance(confidence, (int, float)) else "نامشخص"
+            # Never display free-form model prose as the factual explanation: it can contradict
+            # the selected candidate. Derive the report sentence from the validated candidate.
+            summary = (f"Ollama نماد {selected_symbol} را از میان فرصت‌های عبورکرده از فیلتر ریسک انتخاب کرد؛ "
+                       f"سیگنال ثبت‌شده: {signal_label}، اطمینان: {confidence_text}. این انتخاب صرفاً پژوهشی است.")
             metadata = {
                 "mode": "ollama_ai", "model": ai_result.get("model", "unknown"),
                 "selected_symbol": selected_symbol,
                 "ranking": [r for r in ai_result.get("ranking", [])
                             if isinstance(r, dict) and r.get("symbol") in eligible][:4],
-                "summary": str(ai_result.get("summary", ""))[:600],
+                "summary": summary,
                 "eligible_count": len(eligible),
             }
             return selected, metadata
