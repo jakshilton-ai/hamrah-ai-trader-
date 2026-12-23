@@ -366,3 +366,93 @@ class OwnerGlobalAPIGateTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.original_settings = (
+            api.DATABASE_URL,
+            api.USE_POSTGRES,
+            api.DB_PATH,
+        )
+        api.DATABASE_URL = ""
+        api.USE_POSTGRES = False
+        api.DB_PATH = str(Path(self.tmp.name) / "research_auth.sqlite3")
+        api.init_db()
+
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app),
+            base_url="http://test",
+        )
+        self.env_patcher = patch.dict(
+            "os.environ",
+            {
+                "AI_DASHBOARD_TOKEN": "owner-boundary-test-token",
+                "AI_WORKER_TOKEN": "worker-boundary-test-token",
+            },
+        )
+        self.env_patcher.start()
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.env_patcher.stop()
+        api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH = self.original_settings
+        self.tmp.cleanup()
+
+    async def test_research_memory_requires_owner_token(self):
+        response = await self.client.get("/api/research/memory")
+        self.assertEqual(response.status_code, 401)
+
+        response = await self.client.get(
+            "/api/research/memory",
+            headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+        )
+        self.assertEqual(response.status_code, 200)
+
+    async def test_research_ingest_requires_separate_worker_token(self):
+        payload = {
+            "agent": "market_intelligence",
+            "market": "Crypto",
+            "symbol": "BTCUSD",
+            "observed_at": "2026-12-23T00:00:00+00:00",
+            "source": "unit-test",
+            "observation_type": "test",
+            "summary": "Authentication boundary test",
+            "fingerprint": "research-auth-boundary-test-0001",
+            "data": {},
+        }
+
+        missing = await self.client.post(
+            "/api/research/observations", json=payload
+        )
+        self.assertEqual(missing.status_code, 401)
+
+        owner_only = await self.client.post(
+            "/api/research/observations",
+            json=payload,
+            headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+        )
+        self.assertEqual(owner_only.status_code, 401)
+
+        worker = await self.client.post(
+            "/api/research/observations",
+            json=payload,
+            headers={"X-Research-Token": "worker-boundary-test-token"},
+        )
+        self.assertEqual(worker.status_code, 200, worker.text)
+        self.assertTrue(worker.json()["stored"])
+
+    async def test_worker_token_does_not_unlock_owner_api(self):
+        response = await self.client.get(
+            "/api/markets",
+            headers={"X-Research-Token": "worker-boundary-test-token"},
+        )
+        self.assertEqual(response.status_code, 401)
+
+    async def test_owner_api_rejects_wrong_token(self):
+        response = await self.client.get(
+            "/api/risk/config",
+            headers={"X-Hamrah-Token": "wrong-owner-token"},
+        )
+        self.assertEqual(response.status_code, 401)
