@@ -933,6 +933,8 @@ async def analyze_strategy(
     authorize_dashboard(x_hamrah_token)
     candles_result = await market_klines(payload.symbol, payload.interval, 128)
     result = _technical_signal(candles_result["candles"], payload.balance, payload.max_risk_pct)
+    result["data_quality"] = candles_result.get("quality", {})
+    result["data_source"] = candles_result.get("source")
     async with httpx.AsyncClient(timeout=8.0) as client:
         if payload.symbol in ("BTCUSD", "ETHUSD"):
             quote = await crypto_price(client, payload.symbol)
