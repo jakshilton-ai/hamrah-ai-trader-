@@ -761,6 +761,7 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
     authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
+    chronos_failures = []
     symbols = (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"),
                ("XAUUSD", "Gold"), ("EURUSD", "Forex"))
     for symbol, market in symbols:
@@ -796,17 +797,27 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
                     "engine": "Chronos-3", "notice": "پیش‌بینی احتمالی قیمت بسته‌شدن؛ به‌تنهایی سیگنال ورود نیست."
                 }
             except Exception as exc:
-                item["kronos"] = {"status": "unavailable", "message": str(exc.detail if isinstance(exc, HTTPException) else exc)[:160]}
+                error_text = str(exc.detail if isinstance(exc, HTTPException) else exc)[:200]
+                item["kronos"] = {"status": "unavailable", "message": error_text}
+                chronos_failures.append({"symbol": item["scan_symbol"], "error": error_text})
 
     eligible = [x for x in candidates if x.get("tradable") and x.get("size", 0) > 0
                 and (x.get("multi_agent") or {}).get("approved") is True]
     ai_result = {}
+    ollama_error = None
     if eligible and worker.get("status") == "reachable" and worker.get("ollama") == "connected":
         try:
             ai_result = await call_worker("/market/select", {"candidates": candidates})
         except Exception as exc:
-            ai_result = {"mode": "unavailable", "message": str(exc.detail if isinstance(exc, HTTPException) else exc)[:180]}
+            ollama_error = str(exc.detail if isinstance(exc, HTTPException) else exc)[:220]
+            ai_result = {"mode": "unavailable", "message": ollama_error}
+    elif eligible:
+        ollama_error = str(worker.get("message") or ("worker=" + str(worker.get("status")) + ", ollama=" + str(worker.get("ollama"))))[:220]
     best, selection = choose_ai_candidate(candidates, ai_result)
+    if ollama_error:
+        selection["diagnostic"] = ollama_error
+    elif ai_result.get("mode") == "ollama_ai":
+        selection["diagnostic"] = "Ollama responded; selection validated against approved candidates."
     if not eligible:
         selection["mode"] = "no_eligible_candidate"
         selection["summary"] = "هیچ بازاری از اجماع هشت عامل و دروازه ریسک عبور نکرد."
@@ -838,6 +849,7 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
         "as_of": now_iso(), "interval": "1h", "candidates": candidates,
         "best": best, "selection": selection, "agency_review": agency_review,
         "ai_status": worker, "failures": failures,
+        "diagnostics": {"ollama_error": ollama_error, "chronos_failures": chronos_failures},
         "notice": "Ollama ranks only risk-approved setups; Agency prompt specialists provide research-only review; Chronos-3 is supporting research only. Paper trading only."
     }
 
