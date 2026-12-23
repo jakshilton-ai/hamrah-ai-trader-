@@ -7,3 +7,4 @@ torch
 transformers
 huggingface_hub
 websockets==14.2
+chronos-forecasting>=3.0,<4
