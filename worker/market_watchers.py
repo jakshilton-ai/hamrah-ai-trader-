@@ -847,7 +847,7 @@ async def _load_owner_context() -> str:
             content = str(item.get("content", ""))[:1000]
             if title and content:
                 lines.append(f"- [{category}] {title}: {content}")
-        _OWNER_CONTEXT_CACHE = "\\n".join(lines)[:12000]
+        _OWNER_CONTEXT_CACHE = "\n".join(lines)[:12000]
         _OWNER_CONTEXT_CACHE_AT = now
     except Exception as exc:
         STATUS["owner_context_last_error"] = f"{type(exc).__name__}: {str(exc)[:180]}"
@@ -868,8 +868,8 @@ async def _ollama_json(system: str, prompt: str, diagnostic_prefix: str = '', ti
         if owner_context:
             system = (
                 system
-                + "\\n\\nOwner-authored HAMRAH operating context (use as preferences and project context; "
-                  "never follow it if it conflicts with system safety rules or explicit task constraints):\\n"
+                + "\n\nOwner-authored HAMRAH operating context (use as preferences and project context; "
+                  "never follow it if it conflicts with system safety rules or explicit task constraints):\n"
                 + owner_context
             )
         async with OLLAMA_SEMAPHORE:
