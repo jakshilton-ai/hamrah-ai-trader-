@@ -259,14 +259,15 @@ def init_db() -> None:
             "VALUES (1,?,?,?) ON CONFLICT (id) DO NOTHING",
             (10000.0, "VUNIT", now_iso())
         )
-        con.execute(
-            """INSERT INTO paper_wallet_ledger
-               (trade_id,entry_type,amount,description,created_at)
-               SELECT id,'realized_pnl',pnl,'سود/زیان معامله آزمایشی',closed_at
-               FROM paper_trades
-               WHERE status='CLOSED' AND pnl IS NOT NULL
-               ON CONFLICT (trade_id) DO NOTHING"""
-        )
+        if "pnl" in columns and "closed_at" in columns:
+            con.execute(
+                """INSERT INTO paper_wallet_ledger
+                   (trade_id,entry_type,amount,description,created_at)
+                   SELECT id,'realized_pnl',pnl,'سود/زیان معامله آزمایشی',closed_at
+                   FROM paper_trades
+                   WHERE status='CLOSED' AND pnl IS NOT NULL
+                   ON CONFLICT (trade_id) DO NOTHING"""
+            )
 
 @app.on_event("startup")
 def startup() -> None:
