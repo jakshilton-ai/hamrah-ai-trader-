@@ -163,6 +163,8 @@
   <div id="paperMonitorStatus" class="status"><span>مدیریت معامله باز</span><b class="gold">در انتظار بررسی سرور…</b></div>
   <div id="autoPaperRanking" class="muted" style="font-size:11px"></div>
   <small class="muted">اسکن و ورود خودکار هر ۶۰ ثانیه فقط هنگام فعال‌بودن حالت خودکار انجام می‌شود. مدیریت معاملات مجازی باز، مستقل از دکمه شروع/توقف، هر ۳۰ ثانیه تا وقتی این صفحه باز و قابل‌اجراست ادامه دارد. با بستن صفحه یا تعلیق مرورگر، پایش مرورگری متوقف می‌شود. سود تضمین‌شده نیست.</small>
+  <div class="row" style="margin-top:10px"><button id="scanMarketsOnly" class="secondary">اجرای یک‌باره اسکن پژوهشی چهار بازار</button></div>
+  <div id="scanMarketsResult" class="empty">اسکن یک‌باره، فقط تحلیل می‌کند و چرخه معامله خودکار را فعال نمی‌کند.</div>
  </div>
  <strong>ثبت معامله آزمایشی</strong>
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
@@ -621,6 +623,36 @@ render();
   timer=null;stop.disabled=true;start.disabled=false;
   status.textContent='اسکن بازار و بازکردن معاملات جدید متوقف شد. مدیریت معامله مجازی باز مستقل ادامه دارد.';
   monitorPaperTrades();
+ });
+})();
+</script>
+
+
+<script>
+/* One-shot research scan: no paper trade is opened and no recurring loop is started. */
+(function(){
+ const btn=document.getElementById('scanMarketsOnly');
+ const out=document.getElementById('scanMarketsResult');
+ if(!btn||!out)return;
+ const base=()=>((document.getElementById('apiBase')?.value||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,''));
+ btn.addEventListener('click',async()=>{
+  btn.disabled=true;out.textContent='در حال تحلیل BTC، ETH، طلا و EUR/USD با تایم‌فریم یک‌ساعته؛ ممکن است بارگذاری Chronos-3 کمی زمان ببرد…';
+  try{
+   const h=await fetch(base()+'/api/health',{cache:'no-store'});
+   if(!h.ok)throw new Error('سرور پاسخ نداد: HTTP '+h.status);
+   const health=await h.json();
+   if(health.live_trading!==false)throw new Error('خاموش‌بودن معاملات زنده تأیید نشد؛ اسکن متوقف شد.');
+   const r=await fetch(base()+'/api/strategy/scan',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:'{}'});
+   const d=await r.json();if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
+   const lines=(d.candidates||[]).map(x=>{
+    const k=x.kronos||{};
+    const change=k.predicted_change_pct==null?'ناموجود':(k.predicted_change_pct>0?'+':'')+k.predicted_change_pct+'٪';
+    return (x.symbol||x.scan_symbol)+' | سیگنال: '+(x.signal||'wait')+' | اطمینان: '+(x.confidence??'—')+'٪ | اجماع ۸ عامل: '+((x.multi_agent&&x.multi_agent.approved)?'تأیید':'عدم تأیید')+' | Chronos-3: '+(k.status==='forecast_ready'?(k.direction==='up'?'صعودی':k.direction==='down'?'نزولی':'خنثی')+' ('+change+')':(k.status||'ناموجود'));
+   });
+   const sel=d.selection||{},agency=d.agency_review||{};
+   out.textContent='زمان تحلیل: '+(d.as_of||'—')+'\\n'+lines.join('\\n')+'\\n\\nانتخاب Ollama: '+(sel.mode||'نامشخص')+' · '+(sel.summary||'')+'\\nبازبینی پژوهشی: '+(agency.status||'اجرا نشد')+' · '+(agency.recommendation||'wait')+'\\n\\nاین گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.';
+  }catch(e){out.textContent='خطا در اسکن پژوهشی: '+String(e.message||e);}
+  finally{btn.disabled=false;}
  });
 })();
 </script>
