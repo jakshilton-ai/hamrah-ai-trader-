@@ -117,13 +117,14 @@ body.owner-authenticated .owner-gate{display:none}
   catch(e){error.textContent=String(e.message||e);}
   finally{field.value='';button.disabled=false;button.textContent='احراز هویت و ورود';}
  });
+ document.addEventListener('DOMContentLoaded',()=>{const logout=document.getElementById('ownerLogout');if(logout)logout.addEventListener('click',async()=>{logout.disabled=true;try{await originalFetch(api+'/api/auth/session',{method:'DELETE',credentials:'include'});}finally{document.body.classList.remove('owner-authenticated');error.textContent='نشست مالک بسته شد.';logout.disabled=false;}});});
  verifyExistingSession().then(unlock).catch(()=>{error.textContent='برای ورود، کلید مالک را وارد کن.';});
-})();;
+})();
 </script>
 <div class="wrap">
 <header class="top">
  <div class="brand"><div class="logo">H</div><div><h1>HAMRAH AI TRADER</h1><small>نسخه اولیه همراه‌یار معاملاتی</small></div></div>
- <span class="pill">● حالت آزمایشی امن</span>
+ <div class="row" style="flex:0 0 auto"><span class="pill">● حالت آزمایشی امن</span><button class="secondary" id="ownerLogout" type="button">خروج امن</button></div>
 </header>
 <nav class="main-nav" aria-label="منوی اصلی HAMRAH">
  <button class="active" data-jump="overview" data-tab="overview"><span class="nav-ico">⌂</span>نمای کلی</button>
@@ -926,10 +927,6 @@ document.addEventListener('click', async (event) => {
     ' · فاصله پایش بازار: '+(watchers.market_interval_seconds||60)+' ثانیه'+
     ' · فاصله پایش نهنگ‌ها/معامله‌گران: '+(watchers.trader_interval_seconds||300)+' ثانیه'+
     (watchers.last_error?' · خطا: '+watchers.last_error:'');
-   if(!token()){
-    $('researchMemoryItems').textContent='برای خواندن حافظه، توکن داشبورد را در بخش هوش مصنوعی وارد و ذخیره کن.';
-    return;
-   }
    const response=await fetch(base()+'/api/research/memory?limit=20',{headers:{'X-Hamrah-Token':token()},cache:'no-store'});
    const data=await response.json();if(!response.ok)throw new Error(data.detail||'خطای دریافت حافظه');
    const counts=data.counts||{};
