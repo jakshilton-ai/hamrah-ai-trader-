@@ -30,7 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
-from backtesting import run_ema_backtest
+from backtesting import run_ema_holdout_backtest
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
@@ -1023,7 +1023,7 @@ async def research_backtest(
     if not quality.get("valid"):
         raise HTTPException(422, "Backtest blocked by market data quality gate.")
     try:
-        result = run_ema_backtest(
+        result = run_ema_holdout_backtest(
             candles_result["candles"], fast=payload.fast_ema, slow=payload.slow_ema,
             fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
             max_hold_bars=payload.max_hold_bars
