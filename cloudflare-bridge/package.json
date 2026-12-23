@@ -1,0 +1,12 @@
+{
+  "name": "hamrah-cloudflare-bridge",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "wrangler": "4.102.0"
+  }
+}

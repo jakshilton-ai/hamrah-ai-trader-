@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "hamrah-worker-bridge",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-22",
+  "workers_dev": true,
+  "account_id": "52b198c3498d1aecdf1a40bb8d15bcf9",
+  "durable_objects": {
+    "bindings": [
+      { "name": "HAMRAH_BRIDGE", "class_name": "HamrahBridge" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["HamrahBridge"] }
+  ],
+  "observability": { "enabled": true }
+}
