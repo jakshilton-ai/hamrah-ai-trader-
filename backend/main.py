@@ -108,12 +108,12 @@ def create_owner_session(request: Request, response: Response):
     timestamp = str(int(time.time()))
     response.set_cookie(OWNER_SESSION_COOKIE, timestamp + "." + _owner_session_signature(timestamp, expected),
                         max_age=OWNER_SESSION_MAX_AGE, httponly=True, secure=True,
-                        samesite="strict", path="/")
+                        samesite="none", path="/")
     return {"authenticated": True, "expires_in": OWNER_SESSION_MAX_AGE}
 
 @app.post("/api/auth/logout")
 def revoke_owner_session(response: Response):
-    response.delete_cookie(OWNER_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    response.delete_cookie(OWNER_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="none")
     return {"authenticated": False}
 
 def now_iso() -> str:
