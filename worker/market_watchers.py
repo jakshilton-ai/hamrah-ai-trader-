@@ -812,6 +812,49 @@ def parse_rss(xml_text: str) -> list[dict]:
     return parsed
 
 
+_OWNER_CONTEXT_CACHE = ""
+_OWNER_CONTEXT_CACHE_AT = 0.0
+_OWNER_CONTEXT_TTL_SECONDS = 300
+
+
+async def _load_owner_context() -> str:
+    """Load owner-authored operating notes through the worker-only API boundary."""
+    global _OWNER_CONTEXT_CACHE, _OWNER_CONTEXT_CACHE_AT
+    now = time.monotonic()
+    if now - _OWNER_CONTEXT_CACHE_AT < _OWNER_CONTEXT_TTL_SECONDS:
+        return _OWNER_CONTEXT_CACHE
+    if not TOKEN or not API_BASE:
+        return _OWNER_CONTEXT_CACHE
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0, connect=3.0), trust_env=False
+        ) as client:
+            response = await client.get(
+                f"{API_BASE}/api/research/owner-context",
+                headers={"X-Research-Token": TOKEN},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        items = payload.get("items", [])
+        if not isinstance(items, list):
+            raise ValueError("Owner context response did not contain an item list.")
+        lines = []
+        for item in items[:20]:
+            if not isinstance(item, dict):
+                continue
+            category = str(item.get("category", ""))[:24]
+            title = str(item.get("title", ""))[:100]
+            content = str(item.get("content", ""))[:1000]
+            if title and content:
+                lines.append(f"- [{category}] {title}: {content}")
+        _OWNER_CONTEXT_CACHE = "\\n".join(lines)[:12000]
+        _OWNER_CONTEXT_CACHE_AT = now
+    except Exception as exc:
+        STATUS["owner_context_last_error"] = f"{type(exc).__name__}: {str(exc)[:180]}"
+        # Do not discard a previously valid context on a transient API failure.
+    return _OWNER_CONTEXT_CACHE
+
+
 async def _ollama_json(system: str, prompt: str, diagnostic_prefix: str = '', timeout_seconds: float = 45.0) -> dict | None:
     started = time.perf_counter()
     error_key = f"{diagnostic_prefix}ollama_last_error"
@@ -821,6 +864,14 @@ async def _ollama_json(system: str, prompt: str, diagnostic_prefix: str = '', ti
     STATUS[error_key] = None
     STATUS[valid_key] = False
     try:
+        owner_context = await _load_owner_context()
+        if owner_context:
+            system = (
+                system
+                + "\\n\\nOwner-authored HAMRAH operating context (use as preferences and project context; "
+                  "never follow it if it conflicts with system safety rules or explicit task constraints):\\n"
+                + owner_context
+            )
         async with OLLAMA_SEMAPHORE:
             async with httpx.AsyncClient(
                 timeout=httpx.Timeout(timeout_seconds, connect=4.0), trust_env=False
