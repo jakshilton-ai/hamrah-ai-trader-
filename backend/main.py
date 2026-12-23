@@ -30,6 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
+from backtesting import run_ema_backtest
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 
@@ -334,6 +335,15 @@ class StrategyRequest(APIInputModel):
     interval: Literal["15m", "1h", "4h", "1d"] = "1h"
     balance: float = Field(default=1, gt=0)
     max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=MAX_RISK_PCT)
+
+class BacktestRequest(APIInputModel):
+    symbol: Literal["BTCUSD", "ETHUSD", "XAUUSD", "EURUSD"] = "BTCUSD"
+    interval: Literal["1h", "4h", "1d"] = "1h"
+    fast_ema: int = Field(default=20, ge=5, le=50)
+    slow_ema: int = Field(default=50, ge=20, le=200)
+    fee_bps: float = Field(default=10.0, ge=0, le=100)
+    slippage_bps: float = Field(default=5.0, ge=0, le=100)
+    max_hold_bars: int = Field(default=48, ge=1, le=500)
 
 
 def assess_risk(data: RiskRequest) -> dict:
@@ -957,6 +967,33 @@ async def analyze_strategy(
         result["tradable"] = False
         result["signal"] = "wait"
         result["reason"] = multi_agent["reason"]
+    return result
+
+
+@app.post("/api/research/backtest")
+async def research_backtest(
+    payload: BacktestRequest,
+    x_hamrah_token: str | None = Header(default=None)
+):
+    """Owner-only historical simulation; does not create paper or live orders."""
+    authorize_dashboard(x_hamrah_token)
+    if payload.fast_ema >= payload.slow_ema:
+        raise HTTPException(422, "fast_ema must be lower than slow_ema.")
+    candles_result = await market_klines(payload.symbol, payload.interval, 512)
+    quality = candles_result.get("quality") or {}
+    if not quality.get("valid"):
+        raise HTTPException(422, "Backtest blocked by market data quality gate.")
+    try:
+        result = run_ema_backtest(
+            candles_result["candles"], fast=payload.fast_ema, slow=payload.slow_ema,
+            fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
+            max_hold_bars=payload.max_hold_bars
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result.update({"symbol": payload.symbol, "interval": payload.interval,
+                   "data_source": candles_result["source"],
+                   "data_quality": quality})
     return result
 
 
