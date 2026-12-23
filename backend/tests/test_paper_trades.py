@@ -497,11 +497,34 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         protected = await self.client.get("/api/risk/config")
         self.assertEqual(protected.status_code, 200, protected.text)
 
-        revoked = await self.client.delete("/api/auth/session")
+        revoked = await self.client.delete(
+            "/api/auth/session",
+            headers={"Origin": "https://jakshilton-ai.github.io"},
+        )
         self.assertEqual(revoked.status_code, 200, revoked.text)
 
         denied = await self.client.get("/api/risk/config")
         self.assertEqual(denied.status_code, 401)
+
+
+    async def test_cookie_session_rejects_untrusted_origin_on_mutations(self):
+        created = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "session-bootstrap-owner-key"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        response = await self.client.post(
+            "/api/risk/check",
+            json={
+                "balance": 1000,
+                "entry": 100,
+                "stop_loss": 99,
+                "size": 1,
+                "max_risk_pct": 1,
+            },
+            headers={"Origin": "https://attacker.invalid"},
+        )
+        self.assertEqual(response.status_code, 403)
 
     async def test_session_creation_rejects_invalid_owner_key(self):
         response = await self.client.post(
