@@ -90,7 +90,7 @@
   <div id="phoneKronosStatus" class="empty">هنوز نسخه معتبر و آزمایش‌شده Kronos برای اجرای مستقیم اندروید آماده نشده است. پیش‌بینی ساختگی نمایش داده نمی‌شود.</div>
  </div>
  <div class="row"><strong>موتورهای هوش مصنوعی محلی</strong><button class="secondary" id="checkAI">بررسی اتصال</button></div>
- <div id="aiStatus" class="empty">Ollama و Kronos هنوز به سرور خصوصی متصل نشده‌اند.</div>
+ <div id="aiStatus" class="empty">Ollama و Chronos-3 هنوز به سرور خصوصی متصل نشده‌اند.</div>
  <label for="aiToken">رمز دسترسی داشبورد هوش مصنوعی (از تنظیمات امن سرور)</label>
  <input id="aiToken" type="password" autocomplete="off" placeholder="توکن شخصی HAMRAH">
  <button class="secondary" id="saveAIToken">ذخیره روی همین مرورگر</button>
@@ -100,10 +100,10 @@
  <button id="askOllama">ارسال به مدل محلی</button>
  <div id="ollamaReply" class="empty">پاسخ مدل اینجا نمایش داده می‌شود.</div>
  <div style="border-top:1px solid var(--line);margin:14px 0"></div>
- <strong>پیش‌بینی Kronos از سرور ابری</strong>
+ <strong>پیش‌بینی Chronos-3 از سرور خصوصی</strong>
  <div class="row"><div><label for="kSymbol">نماد</label><select id="kSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div><div><label for="kInterval">بازه کندل</label><select id="kInterval"><option value="1h">۱ ساعت</option><option value="15m">۱۵ دقیقه</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div></div>
  <button id="runKronos" class="secondary">اجرای پیش‌بینی آزمایشی</button>
- <div id="kronosReply" class="empty">خروجی Kronos صرفاً پیش‌بینی پژوهشی است و سیگنال قطعی خرید/فروش نیست.</div>
+ <div id="kronosReply" class="empty">خروجی Chronos-3 صرفاً پیش‌بینی احتمالی قیمت بسته‌شدن است و سیگنال قطعی خرید/فروش نیست.</div>
  <small class="muted">کلیدها و توکن‌ها را در کد سایت یا GitHub قرار نده. این نسخه فقط گفت‌وگو و پیش‌بینی پژوهشی دارد؛ معامله واقعی غیرفعال است.</small>
 </section>
 <section class="card" id="researchMemoryPanel" style="margin-top:12px">
@@ -154,7 +154,7 @@
  </div>
  <div class="card" style="margin-bottom:14px;border-color:#69a9ff">
   <strong>انتخاب هوشمند بازار و معاملات خودکار آزمایشی</strong>
-  <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را بررسی می‌کند؛ در صورت اتصال Ollama، هوش مصنوعی فقط از میان فرصت‌های تأییدشده توسط هشت عامل و موتور ریسک بهترین گزینه را انتخاب می‌کند. Kronos در صورت اتصال، پیش‌بینی کندلی کمکی می‌دهد. فقط یک معامله مجازی باز می‌شود.</p>
+  <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را بررسی می‌کند؛ در صورت اتصال Ollama، هوش مصنوعی فقط از میان فرصت‌های تأییدشده توسط هشت عامل و موتور ریسک بهترین گزینه را انتخاب می‌کند. Chronos-3 در صورت اتصال، پیش‌بینی احتمالی قیمت بسته‌شدن را به‌عنوان دادهٔ کمکی ارائه می‌کند. فقط یک معامله مجازی باز می‌شود.</p>
   <div class="row">
    <button id="startAutoPaper">شروع انتخاب و معامله خودکار</button>
    <button id="stopAutoPaper" class="secondary" disabled>توقف خودکار</button>
@@ -349,7 +349,7 @@ async function checkAI(){
   const r=await fetch(base+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});
   let d={};try{d=await r.json()}catch(_){throw new Error('پاسخ سرور قابل‌خواندن نیست (HTTP '+r.status+')')}
   if(!r.ok){const detail=typeof d.detail==='string'?d.detail:(d.message||JSON.stringify(d));throw new Error('HTTP '+r.status+' · '+detail)}
-  $('aiStatus').textContent='وضعیت سرور: '+(d.status||'نامشخص')+' | Ollama: '+(d.ollama||'نامشخص')+' | Kronos: '+(d.kronos||'نامشخص')+' | مدل زبانی: '+(d.ollama_model||'—')+' | مدل کندلی: '+(d.kronos_model||'—')+(d.message?' | '+d.message:'');
+  $('aiStatus').textContent='وضعیت سرور: '+(d.status||'نامشخص')+' | Ollama: '+(d.ollama||'نامشخص')+' | Kronos: '+(d.forecast_status||d.kronos||'نامشخص')+' | مدل زبانی: '+(d.ollama_model||'—')+' | مدل کندلی: '+(d.forecast_model||d.kronos_model||'—')+(d.message?' | '+d.message:'');
  }catch(e){$('aiStatus').textContent='خطا در بررسی موتورهای هوش مصنوعی: '+String(e.message||e)}
 }
 $('checkAI').addEventListener('click',checkAI);
@@ -361,12 +361,12 @@ $('askOllama').addEventListener('click',async()=>{
 });
 $('runKronos').addEventListener('click',async()=>{
  const base=apiBase(),symbol=$('kSymbol').value,interval=$('kInterval').value;if(!base)return;
- $('kronosReply').textContent='در حال دریافت کندل‌ها و اجرای Kronos…';
+ $('kronosReply').textContent='در حال دریافت کندل‌ها و اجرای Chronos-3…';
  try{
   const cr=await fetch(base+'/api/markets/klines?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval)+'&limit=128',{cache:'no-store'});
   const cd=await cr.json();if(!cr.ok)throw new Error(cd.detail||'دریافت کندل ناموفق بود');
   const r=await fetch(base+'/api/ai/kronos/forecast',{method:'POST',headers:aiHeaders(),body:JSON.stringify({candles:cd.candles,pred_len:12,interval_minutes:interval==='15m'?15:interval==='4h'?240:interval==='1d'?1440:60,sample_count:1})});
-  const d=await r.json();if(!r.ok)throw new Error(d.detail||'اجرای Kronos ناموفق بود');
+  const d=await r.json();if(!r.ok)throw new Error(d.detail||'اجرای Chronos-3 ناموفق بود');
   $('kronosReply').textContent='مدل: '+d.model+' | دستگاه: '+d.device+'\n'+(d.forecast||[]).map(x=>x.timestamp+' | Close: '+Number(x.close).toPrecision(8)).join('\n')+'\n'+(d.notice||'');
  }catch(e){$('kronosReply').textContent='خطا: '+String(e.message||e)}
 });
