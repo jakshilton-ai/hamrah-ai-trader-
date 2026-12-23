@@ -124,7 +124,7 @@
  <div class="row"><strong>نمودار کندل زنده</strong><span id="chartState" class="gold">آماده دریافت داده</span></div>
  <div class="row">
   <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="XAUUSD">XAU/USD · طلا</option><option value="EURUSD">EUR/USD · فارکس</option></select></div>
-  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="15m">۱۵ دقیقه</option><option value="1h" selected>۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
+  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="1s" selected>۱ ثانیه · زنده</option><option value="5s">۵ ثانیه</option><option value="15s">۱۵ ثانیه</option><option value="30s">۳۰ ثانیه</option><option value="1m">۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
  </div>
  <button id="loadChart" class="secondary">دریافت / به‌روزرسانی نمودار</button>
  <div style="margin-top:12px;background:#091625;border:1px solid var(--line);border-radius:12px;padding:8px">
@@ -487,8 +487,46 @@ $('runKronos').addEventListener('click',async()=>{
   $('kronosReply').textContent='مدل: '+d.model+' | دستگاه: '+d.device+'\n'+(d.forecast||[]).map(x=>x.timestamp+' | Close: '+Number(x.close).toPrecision(8)).join('\n')+'\n'+(d.notice||'');
  }catch(e){$('kronosReply').textContent='خطا: '+String(e.message||e)}
 });
+let hamrahLiveSocket=null,hamrahLiveCandles=[],hamrahLiveBucket=0,hamrahLiveSeconds=1,hamrahLiveSymbol='';
+const hamrahKrakenSymbols={BTCUSD:'BTC/USD',ETHUSD:'ETH/USD'};
+function stopHamrahLiveSocket(){
+ if(hamrahLiveSocket){const old=hamrahLiveSocket;hamrahLiveSocket=null;try{old.close()}catch(_){}}
+}
+function connectHamrahLiveChart(symbol,seconds){
+ const pair=hamrahKrakenSymbols[symbol];
+ if(!pair){$('chartState').textContent='جریان تیک زنده فعلاً برای این نماد در دسترس نیست';$('chartState').className='gold';$('chartMeta').textContent='نمای ثانیه‌ای فعلاً برای BTC/USD و ETH/USD از جریان عمومی معاملات Kraken فعال است. برای طلا و فارکس باید منبع تیک مجاز و زنده متصل شود.';return}
+ stopHamrahLiveSocket();hamrahLiveCandles=[];hamrahLiveBucket=0;hamrahLiveSeconds=seconds;hamrahLiveSymbol=symbol;
+ window.__hamrahCandles=hamrahLiveCandles;drawCandles(hamrahLiveCandles);
+ $('chartState').textContent='در حال اتصال به جریان معاملات زنده…';$('chartState').className='gold';
+ $('chartMeta').textContent='در انتظار نخستین تیک واقعی بازار؛ کندل‌ها فقط از معاملات دریافتی ساخته می‌شوند.';
+ const socket=new WebSocket('wss://ws.kraken.com/v2');hamrahLiveSocket=socket;
+ socket.onopen=()=>{if(hamrahLiveSocket!==socket)return;socket.send(JSON.stringify({method:'subscribe',params:{channel:'trade',symbol:[pair],snapshot:true}}));$('chartState').textContent='اتصال زنده برقرار شد · '+seconds+' ثانیه';$('chartState').className='green'};
+ socket.onmessage=event=>{
+  if(hamrahLiveSocket!==socket)return;
+  let msg;try{msg=JSON.parse(event.data)}catch(_){return}
+  if(msg.channel!=='trade'||!Array.isArray(msg.data))return;
+  for(const tick of msg.data){
+   if(tick.symbol!==pair)continue;
+   const price=Number(tick.price),time=Date.parse(tick.timestamp);
+   if(!(price>0)||!Number.isFinite(time))continue;
+   const bucket=Math.floor(time/(seconds*1000))*(seconds*1000);
+   let candle=hamrahLiveCandles[hamrahLiveCandles.length-1];
+   if(!candle||bucket!==hamrahLiveBucket){
+    hamrahLiveBucket=bucket;candle={timestamp:new Date(bucket).toISOString(),open:price,high:price,low:price,close:price,volume:Number(tick.qty)||0};hamrahLiveCandles.push(candle);
+    if(hamrahLiveCandles.length>128)hamrahLiveCandles.shift();
+   }else{candle.high=Math.max(candle.high,price);candle.low=Math.min(candle.low,price);candle.close=price;candle.volume+=Number(tick.qty)||0}
+   drawCandles(hamrahLiveCandles);
+   $('chartMeta').textContent='Kraken WebSocket · قیمت آخر: '+price.toLocaleString('en-US',{maximumFractionDigits:8})+' · آخرین تیک: '+new Date(time).toLocaleTimeString('fa-IR')+' · کندل '+seconds+' ثانیه‌ای · '+hamrahLiveCandles.length+' کندل';
+  }
+ };
+ socket.onerror=()=>{if(hamrahLiveSocket===socket){$('chartState').textContent='خطا در اتصال جریان زنده';$('chartState').className='gold'}};
+ socket.onclose=()=>{if(hamrahLiveSocket===socket){$('chartState').textContent='جریان زنده قطع شد؛ برای اتصال دوباره به‌روزرسانی را بزن';$('chartState').className='gold'}};
+}
 async function loadChart(){
  const base=apiBase(),symbol=$('chartSymbol').value,interval=$('chartInterval').value;
+ const secondsMap={'1s':1,'5s':5,'15s':15,'30s':30};
+ if(secondsMap[interval]){connectHamrahLiveChart(symbol,secondsMap[interval]);return}
+ stopHamrahLiveSocket();
  if(!base){$('chartState').textContent='ابتدا نشانی API را تنظیم کن';return}
  $('chartState').textContent='در حال دریافت کندل‌ها…';
  try{
