@@ -706,8 +706,14 @@ async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int
         if len(candles) < 60:
             raise ValueError(f"Only {len(candles)} valid closed candles; at least 60 are required.")
 
+        from market_quality import assess_candle_quality
+        quality = assess_candle_quality(candles, interval)
+        if not quality["valid"]:
+            raise ValueError("Market data quality gate rejected feed: " + "; ".join(quality["issues"]))
+
         return {"symbol": symbol, "interval": interval, "candles": candles,
-                "source": source, "volume_type": volume_type, "count": len(candles)}
+                "source": source, "volume_type": volume_type, "count": len(candles),
+                "quality": quality}
     except HTTPException:
         raise
     except httpx.HTTPStatusError as exc:
