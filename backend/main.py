@@ -4,13 +4,14 @@ No exchange order endpoints exist in this version.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import math
 import os
 import sqlite3
 import secrets
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 
@@ -49,32 +50,58 @@ app = FastAPI(title="HAMRAH AI TRADER API", version=APP_VERSION,
               description="Market data and simulated paper trading only. No live order execution.")
 app.add_middleware(
     CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
+    allow_credentials=True, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
 )
+
+OWNER_SESSION_COOKIE = "hamrah_owner_session"
+OWNER_SESSION_HOURS = 8
+
+
+def _session_digest(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _valid_owner_session(token: str | None) -> bool:
+    if not token:
+        return False
+    try:
+        with db() as con:
+            row = con.execute(
+                "SELECT expires_at, revoked_at FROM owner_sessions WHERE token_hash=?",
+                (_session_digest(token),)
+            ).fetchone()
+        if not row or row["revoked_at"] is not None:
+            return False
+        expires = datetime.fromisoformat(row["expires_at"])
+        return expires > datetime.now(timezone.utc)
+    except Exception:
+        return False
+
 
 @app.middleware("http")
 async def owner_only_api(request, call_next):
-    """Require the private owner's dashboard token for every API route.
-    Health and the separately authenticated research-worker ingest remain exempt.
-    """
+    """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
     path = request.url.path
-    if (path.startswith("/api/") and path != "/api/health"
-            and path != "/api/research/observations"
-            and request.method != "OPTIONS"):
+    if path.startswith("/api/") and path not in (
+        "/api/health", "/api/research/observations", "/api/auth/session"
+    ) and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
         supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
+        cookie_session = request.cookies.get(OWNER_SESSION_COOKIE)
+        header_ok = bool(expected and supplied and secrets.compare_digest(supplied, expected))
+        session_ok = _valid_owner_session(cookie_session)
         if not expected:
             from fastapi.responses import JSONResponse
-            return JSONResponse(
-                status_code=503,
-                content={"detail": "HAMRAH owner access is not configured on the server."}
-            )
-        if not supplied or not secrets.compare_digest(supplied, expected):
+            return JSONResponse(status_code=503, content={"detail": "HAMRAH owner access is not configured on the server."})
+        if not header_ok and not session_ok:
             from fastapi.responses import JSONResponse
-            return JSONResponse(
-                status_code=401,
-                content={"detail": "HAMRAH PRIME is locked. Owner authentication is required."}
-            )
+            return JSONResponse(status_code=401, content={"detail": "HAMRAH PRIME is locked. Owner authentication is required."})
+        if session_ok and not header_ok:
+            # Existing route-level checks consume X-Hamrah-Token; inject it only
+            # after the opaque cookie has been validated server-side.
+            request.scope["headers"] = list(request.scope["headers"]) + [
+                (b"x-hamrah-token", expected.encode("utf-8"))
+            ]
     return await call_next(request)
 
 
@@ -134,6 +161,10 @@ def db():
 def init_db() -> None:
     with db() as con:
         if USE_POSTGRES:
+            con.execute("""CREATE TABLE IF NOT EXISTS owner_sessions (
+                token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL, revoked_at TEXT
+            )""")
             con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
                 id BIGSERIAL PRIMARY KEY, agent TEXT NOT NULL, market TEXT NOT NULL,
                 symbol TEXT, observed_at TEXT NOT NULL, source TEXT NOT NULL,
@@ -151,6 +182,10 @@ def init_db() -> None:
             )""")
             columns = {row["column_name"] for row in con.execute("SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='paper_trades'").fetchall()}
         else:
+            con.execute("""CREATE TABLE IF NOT EXISTS owner_sessions (
+                token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL, revoked_at TEXT
+            )""")
             con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, market TEXT NOT NULL,
                 symbol TEXT, observed_at TEXT NOT NULL, source TEXT NOT NULL,
@@ -298,6 +333,49 @@ def assess_risk(data: RiskRequest) -> dict:
         "message": "ریسک در محدوده مجاز است." if risk_pct <= data.max_risk_pct
                    else "حجم معامله از سقف ریسک مجاز بیشتر است."
     }
+
+
+@app.post("/api/auth/session")
+def create_owner_session(x_hamrah_token: str | None = Header(default=None)):
+    authorize_dashboard(x_hamrah_token)
+    token = secrets.token_urlsafe(48)
+    now = datetime.now(timezone.utc)
+    expires = now + timedelta(hours=OWNER_SESSION_HOURS)
+    with db() as con:
+        con.execute(
+            "INSERT INTO owner_sessions (token_hash, created_at, expires_at, revoked_at) VALUES (?,?,?,NULL)",
+            (_session_digest(token), now.isoformat(), expires.isoformat())
+        )
+    from fastapi.responses import JSONResponse
+    response = JSONResponse({"authenticated": True, "expires_at": expires.isoformat()})
+    response.set_cookie(
+        OWNER_SESSION_COOKIE, token, max_age=OWNER_SESSION_HOURS * 3600,
+        httponly=True, secure=True, samesite="none", path="/"
+    )
+    return response
+
+
+@app.get("/api/auth/session")
+def read_owner_session(request):
+    token = request.cookies.get(OWNER_SESSION_COOKIE)
+    if not _valid_owner_session(token):
+        raise HTTPException(401, "Owner session is missing, expired, or revoked.")
+    return {"authenticated": True, "expires_in_hours": OWNER_SESSION_HOURS}
+
+
+@app.delete("/api/auth/session")
+def revoke_owner_session(request):
+    token = request.cookies.get(OWNER_SESSION_COOKIE)
+    if token:
+        with db() as con:
+            con.execute(
+                "UPDATE owner_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL",
+                (now_iso(), _session_digest(token))
+            )
+    from fastapi.responses import JSONResponse
+    response = JSONResponse({"authenticated": False})
+    response.delete_cookie(OWNER_SESSION_COOKIE, path="/", secure=True, httponly=True, samesite="none")
+    return response
 
 
 @app.get("/")
