@@ -366,3 +366,62 @@ class OwnerGlobalAPIGateTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HttpOnlyOwnerSessionTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app),
+            base_url="https://test",
+        )
+        self.token_patcher = patch.dict(
+            "os.environ", {"AI_DASHBOARD_TOKEN": "session-test-token"}
+        )
+        self.token_patcher.start()
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.token_patcher.stop()
+
+    async def test_login_issues_http_only_secure_cookie_and_cookie_authorizes_api(self):
+        login = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "session-test-token"},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        cookie = self.client.cookies.get("hamrah_owner_session")
+        self.assertTrue(cookie)
+        set_cookie = login.headers.get("set-cookie", "").lower()
+        self.assertIn("httponly", set_cookie)
+        self.assertIn("secure", set_cookie)
+        self.assertIn("samesite=strict", set_cookie)
+
+        config = await self.client.get("/api/risk/config")
+        self.assertEqual(config.status_code, 200, config.text)
+        self.assertFalse(config.json()["live_trading"])
+
+    async def test_invalid_token_cannot_create_session(self):
+        login = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "wrong-token"},
+        )
+        self.assertEqual(login.status_code, 401)
+        self.assertIsNone(self.client.cookies.get("hamrah_owner_session"))
+
+    async def test_logout_revokes_browser_session(self):
+        login = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "session-test-token"},
+        )
+        self.assertEqual(login.status_code, 200)
+        logout = await self.client.post("/api/auth/logout")
+        self.assertEqual(logout.status_code, 200)
+        config = await self.client.get("/api/risk/config")
+        self.assertEqual(config.status_code, 401)
+
+    async def test_expired_or_tampered_session_is_rejected(self):
+        self.client.cookies.set(
+            "hamrah_owner_session", "1.not-a-valid-signature", secure=True
+        )
+        config = await self.client.get("/api/risk/config")
+        self.assertEqual(config.status_code, 401)
