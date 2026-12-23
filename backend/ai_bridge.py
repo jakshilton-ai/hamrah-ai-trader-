@@ -48,8 +48,9 @@ async def call_worker(path: str, payload: dict) -> dict:
 
 
 def authorize_dashboard(supplied: str | None) -> None:
-    expected = os.getenv("AI_DASHBOARD_TOKEN", "")
+    expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
+    provided = (supplied or "").strip()
     if not expected:
         raise HTTPException(503, "AI dashboard access token is not configured on the server.")
-    if not supplied or not secrets.compare_digest(supplied, expected):
+    if not provided or not secrets.compare_digest(provided, expected):
         raise HTTPException(401, "Invalid AI dashboard token.")
