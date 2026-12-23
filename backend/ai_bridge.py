@@ -59,7 +59,17 @@ async def call_worker(path: str, payload: dict) -> dict:
                                          headers={"Authorization": f"Bearer {token}"})
             if response.status_code in (401, 403):
                 raise HTTPException(502, "AI worker authentication failed.")
-            response.raise_for_status()
+            if response.is_error:
+                try:
+                    error_payload = response.json()
+                except ValueError:
+                    error_payload = {}
+                worker_detail = (error_payload.get("detail") or error_payload.get("error")
+                                 or response.text or "No error detail returned")
+                raise HTTPException(
+                    response.status_code if response.status_code < 500 else 502,
+                    f"AI worker HTTP {response.status_code}: {str(worker_detail)[:360]}"
+                )
             return response.json()
     except HTTPException:
         raise
