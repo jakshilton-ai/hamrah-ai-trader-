@@ -52,6 +52,31 @@ app.add_middleware(
     allow_methods=["GET", "POST", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
 )
 
+@app.middleware("http")
+async def owner_only_api(request, call_next):
+    """Require the private owner's dashboard token for every API route.
+    Health and the separately authenticated research-worker ingest remain exempt.
+    """
+    path = request.url.path
+    if (path.startswith("/api/") and path != "/api/health"
+            and path != "/api/research/observations"
+            and request.method != "OPTIONS"):
+        expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
+        supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
+        if not expected:
+            from fastapi.responses import JSONResponse
+            return JSONResponse(
+                status_code=503,
+                content={"detail": "HAMRAH owner access is not configured on the server."}
+            )
+        if not supplied or not secrets.compare_digest(supplied, expected):
+            from fastapi.responses import JSONResponse
+            return JSONResponse(
+                status_code=401,
+                content={"detail": "HAMRAH PRIME is locked. Owner authentication is required."}
+            )
+    return await call_next(request)
+
 
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
