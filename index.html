@@ -233,6 +233,9 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
 .prime-orbit{position:absolute;width:min(82%,280px);aspect-ratio:1;border:1px solid #51c9ff55;border-radius:50%;box-shadow:0 0 34px #1b9de633,inset 0 0 30px #279dce22;animation:primeOrbit 16s linear infinite}
 .prime-orbit:before,.prime-orbit:after{content:"";position:absolute;inset:12%;border:1px dashed #7b9bff66;border-radius:50%;transform:rotateX(68deg) rotate(25deg)}
 .prime-orbit:after{inset:23%;transform:rotateX(68deg) rotate(-35deg);border-color:#54e6df66}
+.prime-avatar-image{display:block;position:relative;width:132px;height:132px;object-fit:cover;object-position:center 35%;border-radius:50%;border:1px solid #91eaffaa;box-shadow:0 0 18px #36c9ff88,0 0 42px #258bd966;animation:primeAvatarFloat 6s ease-in-out infinite;}
+@keyframes primeAvatarFloat{0%,100%{transform:translateY(0);filter:brightness(.96)}50%{transform:translateY(-3px);filter:brightness(1.08)}}
+@media(prefers-reduced-motion:reduce){.prime-avatar-image{animation:none}}
 .prime-avatar-placeholder{position:relative;width:150px;height:190px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 22px #37caff66)}
 .prime-avatar-halo{position:absolute;width:132px;height:132px;top:5px;border-radius:50%;background:radial-gradient(circle,#7beaff55,#3179c733 48%,transparent 72%);border:1px solid #81eaff66;box-shadow:0 0 30px #38bfff66}
 .prime-avatar-bust{position:absolute;bottom:0;width:132px;height:154px;border-radius:48% 48% 18% 18%/38% 38% 16% 16%;background:linear-gradient(120deg,#8bd9f4 0%,#496eaa 28%,#172a4d 56%,#7b78ca 100%);clip-path:polygon(28% 0,72% 0,83% 16%,82% 48%,100% 100%,0 100%,18% 48%,17% 16%);opacity:.78}
@@ -406,8 +409,8 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  </div>
  <div class="prime-core">
   <div class="prime-orbit" aria-hidden="true"></div>
-  <div class="prime-avatar-placeholder" role="img" aria-label="جایگاه آواتار سه‌بعدی HAMRAH PRIME">
-   <div class="prime-avatar-halo"></div><div class="prime-avatar-bust"></div>
+  <div class="prime-avatar-placeholder" role="img" aria-label="چهره آواتار هوش مصنوعی HAMRAH PRIME">
+   <img class="prime-avatar-image" src="assets/hamrah-prime-avatar.jpg" alt="چهره اختصاصی HAMRAH PRIME" width="128" height="128" decoding="async" fetchpriority="high">
   </div>
   <h3>HAMRAH PRIME</h3><p>همراه هوشمند · رابط صوتی فارسی</p>
   <div class="prime-voice-controls">
