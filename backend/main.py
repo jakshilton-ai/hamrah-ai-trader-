@@ -242,6 +242,31 @@ def init_db() -> None:
             )
         con.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_open_paper_trade ON paper_trades ((1)) WHERE status = 'OPEN'")
 
+        # One persistent virtual wallet. There are no real deposits, withdrawals,
+        # exchange credentials, or live order endpoints in this implementation.
+        con.execute("""CREATE TABLE IF NOT EXISTS paper_wallet_accounts (
+            id INTEGER PRIMARY KEY, initial_balance DOUBLE PRECISION NOT NULL,
+            currency TEXT NOT NULL, created_at TEXT NOT NULL
+        )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS paper_wallet_ledger (
+            id INTEGER PRIMARY KEY, trade_id INTEGER UNIQUE, entry_type TEXT NOT NULL,
+            amount DOUBLE PRECISION NOT NULL, description TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
+        con.execute(
+            "INSERT INTO paper_wallet_accounts (id,initial_balance,currency,created_at) "
+            "VALUES (1,?,?,?) ON CONFLICT (id) DO NOTHING",
+            (10000.0, "VUNIT", now_iso())
+        )
+        con.execute(
+            """INSERT INTO paper_wallet_ledger
+               (trade_id,entry_type,amount,description,created_at)
+               SELECT id,'realized_pnl',pnl,'سود/زیان معامله آزمایشی',closed_at
+               FROM paper_trades
+               WHERE status='CLOSED' AND pnl IS NOT NULL
+               ON CONFLICT (trade_id) DO NOTHING"""
+        )
+
 @app.on_event("startup")
 def startup() -> None:
     init_db()
@@ -762,6 +787,42 @@ def risk_check(payload: RiskRequest, x_hamrah_token: str | None = Header(default
     return assess_risk(payload)
 
 
+@app.get("/api/paper/wallet")
+def get_paper_wallet(x_hamrah_token: str | None = Header(default=None)):
+    """Return the owner's persistent virtual wallet and immutable PnL ledger."""
+    authorize_dashboard(x_hamrah_token)
+    with db() as con:
+        account = con.execute(
+            "SELECT initial_balance,currency,created_at FROM paper_wallet_accounts WHERE id=1"
+        ).fetchone()
+        totals = con.execute(
+            """SELECT COALESCE(SUM(amount),0) AS realized_pnl,
+                      COUNT(*) AS ledger_entries
+               FROM paper_wallet_ledger"""
+        ).fetchone()
+        reserved = con.execute(
+            "SELECT COALESCE(SUM(risk_amount),0) AS reserved_risk "
+            "FROM paper_trades WHERE status='OPEN'"
+        ).fetchone()
+        entries = con.execute(
+            "SELECT id,trade_id,entry_type,amount,description,created_at "
+            "FROM paper_wallet_ledger ORDER BY id DESC LIMIT 50"
+        ).fetchall()
+    initial = float(account["initial_balance"])
+    realized = float(totals["realized_pnl"])
+    balance = initial + realized
+    locked = float(reserved["reserved_risk"])
+    return {
+        "wallet_type": "paper", "currency": account["currency"],
+        "initial_balance": round(initial, 8), "realized_pnl": round(realized, 8),
+        "balance": round(balance, 8), "reserved_risk": round(locked, 8),
+        "available_balance": round(balance - locked, 8),
+        "ledger_entries": int(totals["ledger_entries"]),
+        "entries": [dict(row) for row in entries],
+        "live_trading": False, "deposits_enabled": False, "withdrawals_enabled": False
+    }
+
+
 @app.get("/api/paper/trades")
 def list_paper_trades(x_hamrah_token: str | None = Header(default=None)):
     authorize_dashboard(x_hamrah_token)
@@ -773,7 +834,25 @@ def list_paper_trades(x_hamrah_token: str | None = Header(default=None)):
 @app.post("/api/paper/trades")
 def create_paper_trade(payload: PaperTradeRequest, x_hamrah_token: str | None = Header(default=None)):
     authorize_dashboard(x_hamrah_token)
-    risk = assess_risk(payload)
+    with db() as con:
+        account = con.execute(
+            "SELECT initial_balance FROM paper_wallet_accounts WHERE id=1"
+        ).fetchone()
+        realized = con.execute(
+            "SELECT COALESCE(SUM(amount),0) AS total FROM paper_wallet_ledger"
+        ).fetchone()["total"]
+        reserved = con.execute(
+            "SELECT COALESCE(SUM(risk_amount),0) AS total FROM paper_trades WHERE status='OPEN'"
+        ).fetchone()["total"]
+    wallet_balance = float(account["initial_balance"]) + float(realized)
+    available_balance = wallet_balance - float(reserved)
+    risk = assess_risk(payload.model_copy(update={"balance": wallet_balance}))
+    if risk["risk_amount"] > available_balance:
+        raise HTTPException(400, detail={
+            "message": "موجودی آزاد کیف پول آزمایشی برای این ریسک کافی نیست.",
+            "available_balance": round(available_balance, 8),
+            "required_risk": risk["risk_amount"]
+        })
     if not risk["approved"]:
         raise HTTPException(400, detail={"message": risk["message"], "risk": risk})
     if payload.side == "long" and payload.stop_loss >= payload.entry:
@@ -861,6 +940,12 @@ def close_paper_trade(trade_id: int, payload: CloseTradeRequest, x_hamrah_token:
         )
         if updated.rowcount != 1:
             raise HTTPException(409, "Trade status changed concurrently; refresh and try again.")
+        con.execute(
+            """INSERT INTO paper_wallet_ledger
+               (trade_id,entry_type,amount,description,created_at)
+               VALUES (?,?,?,?,?) ON CONFLICT (trade_id) DO NOTHING""",
+            (trade_id, "realized_pnl", pnl, "سود/زیان معامله آزمایشی", now_iso())
+        )
     return {"id": trade_id, "status": "CLOSED", "pnl": round(pnl, 8),
             "message": "نتیجه شبیه‌سازی ثبت شد؛ کارمزد و لغزش هنوز در این نسخه لحاظ نشده‌اند."}
 
@@ -1075,11 +1160,20 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
                     direction = 1 if row["side"] == "long" else -1
                     pnl = (price-row["entry"])*row["size"]*direction
                     with db() as con:
-                        con.execute(
+                        closed_at = now_iso()
+                        updated = con.execute(
                             "UPDATE paper_trades SET status='CLOSED',exit_price=?,pnl=?,closed_at=?,exit_reason=? WHERE id=? AND status='OPEN'",
-                            (price,pnl,now_iso(),reason,row["id"])
+                            (price,pnl,closed_at,reason,row["id"])
                         )
-                    closed.append({"id":row["id"],"reason":reason,"exit_price":price,"pnl":round(pnl,8)})
+                        if updated.rowcount == 1:
+                            con.execute(
+                                """INSERT INTO paper_wallet_ledger
+                                   (trade_id,entry_type,amount,description,created_at)
+                                   VALUES (?,?,?,?,?) ON CONFLICT (trade_id) DO NOTHING""",
+                                (row["id"], "realized_pnl", pnl, "سود/زیان خروج خودکار آزمایشی", closed_at)
+                            )
+                    if updated.rowcount == 1:
+                        closed.append({"id":row["id"],"reason":reason,"exit_price":price,"pnl":round(pnl,8)})
             except Exception:
                 continue
     return {"checked":len(rows),"closed":closed,
