@@ -177,10 +177,6 @@ def init_db() -> None:
                 expires_at TEXT NOT NULL, revoked_at TEXT
             )""")
             con.execute("""CREATE TABLE IF NOT EXISTS owner_memory (
-                id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, title TEXT NOT NULL,
-                content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
-            )""")
-            con.execute("""CREATE TABLE IF NOT EXISTS owner_memory (
                 id BIGSERIAL PRIMARY KEY, category TEXT NOT NULL, title TEXT NOT NULL,
                 content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
@@ -204,6 +200,10 @@ def init_db() -> None:
             con.execute("""CREATE TABLE IF NOT EXISTS owner_sessions (
                 token_hash TEXT PRIMARY KEY, created_at TEXT NOT NULL,
                 expires_at TEXT NOT NULL, revoked_at TEXT
+            )""")
+            con.execute("""CREATE TABLE IF NOT EXISTS owner_memory (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, title TEXT NOT NULL,
+                content TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
             )""")
             con.execute("""CREATE TABLE IF NOT EXISTS market_observations (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, agent TEXT NOT NULL, market TEXT NOT NULL,
