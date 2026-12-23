@@ -1,6 +1,7 @@
 """Server-side bridge from Render API to a private HAMRAH inference worker."""
 from __future__ import annotations
 
+import asyncio
 import os
 import secrets
 import httpx
@@ -17,16 +18,35 @@ async def worker_health() -> dict:
     if not base or not token:
         return {"status": "not_configured", "ollama": "not_connected",
                 "kronos": "not_connected", "message": "AI worker URL/token are not configured."}
-    try:
-        async with httpx.AsyncClient(timeout=6.0) as client:
-            response = await client.get(base + "/health", headers={"Authorization": f"Bearer {token}"})
-            response.raise_for_status()
-            data = response.json()
-        data["status"] = "reachable"
-        return data
-    except Exception as exc:
-        return {"status": "unreachable", "ollama": "unknown", "kronos": "unknown",
-                "message": str(exc)[:180]}
+
+    last_error: Exception | None = None
+    # Cloudflare quick origin wake-ups can briefly return 502/504. Retry once
+    # before reporting the worker as unavailable to the dashboard.
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(12.0, connect=8.0)
+            ) as client:
+                response = await client.get(
+                    base + "/health",
+                    headers={"Authorization": f"Bearer {token}"}
+                )
+                if response.status_code in (401, 403):
+                    response.raise_for_status()
+                if response.status_code >= 500 and attempt == 0:
+                    await asyncio.sleep(1.0)
+                    continue
+                response.raise_for_status()
+                data = response.json()
+            data["status"] = "reachable"
+            return data
+        except Exception as exc:
+            last_error = exc
+            if attempt == 0:
+                await asyncio.sleep(1.0)
+
+    return {"status": "unreachable", "ollama": "unknown", "kronos": "unknown",
+            "message": str(last_error or "Worker health check failed")[:180]}
 
 
 async def call_worker(path: str, payload: dict) -> dict:
