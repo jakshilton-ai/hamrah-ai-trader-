@@ -757,7 +757,7 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
 
 @app.post("/api/strategy/scan")
 async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
-    """Compare four markets; optional Kronos + Ollama rank only risk-approved setups."""
+    """Compare four markets; optional Chronos-3 + Ollama rank only risk-approved setups."""
     authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
@@ -793,7 +793,7 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
                     "predicted_change_pct": round(change_pct, 4) if change_pct is not None else None,
                     "direction": "up" if change_pct is not None and change_pct > 0 else
                                  "down" if change_pct is not None and change_pct < 0 else "flat",
-                    "notice": "پیش‌بینی پژوهشی؛ به‌تنهایی سیگنال ورود نیست."
+                    "engine": "Chronos-3", "notice": "پیش‌بینی احتمالی قیمت بسته‌شدن؛ به‌تنهایی سیگنال ورود نیست."
                 }
             except Exception as exc:
                 item["kronos"] = {"status": "unavailable", "message": str(exc.detail if isinstance(exc, HTTPException) else exc)[:160]}
@@ -838,7 +838,7 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
         "as_of": now_iso(), "interval": "1h", "candidates": candidates,
         "best": best, "selection": selection, "agency_review": agency_review,
         "ai_status": worker, "failures": failures,
-        "notice": "Ollama ranks only risk-approved setups; Agency prompt specialists provide research-only review; Kronos is supporting research only. Paper trading only."
+        "notice": "Ollama ranks only risk-approved setups; Agency prompt specialists provide research-only review; Chronos-3 is supporting research only. Paper trading only."
     }
 
 
