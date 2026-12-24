@@ -1255,11 +1255,13 @@ document.addEventListener('click', async (event) => {
     const label=q.status==='approved_candidate'?'عبور از فیلتر اولیه':q.status==='watchlist'?'نزدیک به اجماع · فقط پایش':'متوقف / نیازمند شواهد';
     const vote=q.vote_counts||{};
     const controlNames={risk:'کنترل ریسک',reviewer:'بازبین قاعده‌محور'};
+    const directionalNames={trend:'روند',momentum:'مومنتوم',macd:'مکدی',volume:'حجم',structure:'ساختار',volatility:'نوسان'};
+    const chronosLabels={aligned:'هم‌جهت',conflict:'متعارض',neutral:'خنثی',unavailable:'در دسترس نیست'};
     const blockHtml=blocks.length?'<ul>'+blocks.map(v=>'<li><b>'+esc(v.label||v.code)+'</b>'+(v.detail?' — '+esc(v.detail):'')+'</li>').join('')+'</ul>':'<div class="scan-watch-detail">مانع ثبت‌شده‌ای در تشخیص سرور گزارش نشده است.</div>';
-    const waitHtml=waits.length?'<div class="scan-watch-detail">عوامل جهت‌دار در انتظار: '+waits.map(v=>esc(v.agent)+' ('+esc(v.reason)+')').join(' · ')+'</div>':'';
+    const waitHtml=waits.length?'<div class="scan-watch-detail">عوامل جهت‌دار در انتظار: '+waits.map(v=>esc(directionalNames[v.agent]||v.agent)+' ('+esc(v.reason)+')').join(' · ')+'</div>':'';
     const controlHtml=controls.length?'<div class="scan-watch-detail">کنترل‌های نظارتی: '+controls.map(v=>esc(controlNames[v.agent]||v.agent)+' ('+esc(v.reason)+')').join(' · ')+'</div>':'';
     return '<article class="scan-watch-card"><div class="scan-watch-head"><b>'+esc(x.symbol||x.scan_symbol)+'</b><span class="scan-pill '+(q.status==='approved_candidate'?'scan-good':'scan-warn')+'">'+label+'</span></div>'+
-     '<div class="scan-watch-detail">رأی صعودی '+esc(vote.long??0)+' · نزولی '+esc(vote.short??0)+' · انتظار '+esc(vote.wait??0)+' از '+esc(vote.directional_agents??6)+' عامل جهت‌دار · Chronos: '+esc(q.chronos_alignment||'نامشخص')+'</div>'+blockHtml+waitHtml+controlHtml+'</article>'}).join('');
+     '<div class="scan-watch-detail">رأی صعودی '+esc(vote.long??0)+' · نزولی '+esc(vote.short??0)+' · انتظار '+esc(vote.wait??0)+' از '+esc(vote.directional_agents??6)+' عامل جهت‌دار · هم‌جهتی Chronos: '+esc(chronosLabels[q.chronos_alignment]||'نامشخص')+'</div>'+blockHtml+waitHtml+controlHtml+'</article>'}).join('');
   const watchItems=Array.isArray(d.watchlist)?d.watchlist:[];
   const watchHtml=watchItems.length?watchItems.map(x=>{
    const q=x.diagnostics||{},v=q.vote_counts||{};
@@ -1271,8 +1273,9 @@ document.addEventListener('click', async (event) => {
   if(diag.ollama_error)diagLines.push('خطای Ollama: '+diag.ollama_error);
   (diag.chronos_failures||[]).forEach(x=>diagLines.push('خطای Chronos '+(x.symbol||'')+': '+(x.error||x.message||JSON.stringify(x))));
   (d.failures||[]).forEach(x=>diagLines.push('خطای تحلیل '+(x.symbol||'')+': '+(x.error||'نامشخص')));
-  const modeLabel=sel.mode==='ollama_ai'?'انتخاب هوش مصنوعی Ollama':sel.mode==='rules_fallback'?'رتبه‌بندی جایگزین قاعده‌محور':sel.mode==='no_eligible_candidate'?'هیچ فرصت مجازی یافت نشد':(sel.mode||'نامشخص');
+  const modeLabel=sel.mode==='ollama_ai'?'انتخاب هوش مصنوعی Ollama':sel.mode==='ollama_abstained'?'انتخاب‌گر Ollama از انتخاب خودداری کرد':sel.mode==='unavailable'?'انتخاب‌گر هوش مصنوعی در دسترس نیست':sel.mode==='rules_fallback'?'رتبه‌بندی جایگزین قاعده‌محور':sel.mode==='no_eligible_candidate'?'هیچ فرصت مجازی یافت نشد':(sel.mode||'نامشخص');
   const agencyStatus=agency.status==='review_complete'?'بازبینی کامل شد':agency.status==='partial_review'?'بازبینی ناقص · توقف ایمن':agency.status==='not_run'?'بازبینی اجرا نشد':agency.status==='unavailable'?'بازبینی در دسترس نیست':(agency.status||'نامشخص');
+  const agencyRecommendation=agency.recommendation==='research_only'?'صرفاً پژوهشی':agency.recommendation==='wait'?'انتظار':(agency.recommendation||'نامشخص');
   const agencyAgents=Array.isArray(agency.agents)?agency.agents:[];
   const roleLabels={investment_researcher:'پژوهشگر سرمایه‌گذاری',financial_analyst:'تحلیلگر مالی',reality_checker:'راستی‌آزمای مستقل'};
   const agentCards=agencyAgents.map(a=>{
@@ -1303,7 +1306,7 @@ document.addEventListener('click', async (event) => {
        ? 'هر سه نقش پژوهشی پاسخ معتبر داده‌اند؛ این نتیجه صرفاً پژوهشی است و مجوز معامله نیست.'
        : (agency.reason||'علت مشخصی از سرور دریافت نشد.');
    const reviewHtml='<section class="scan-review"><div class="scan-review-title"><b>بازبینی پژوهشی Ollama (سه نقش)</b><span class="scan-pill '+(agency.status==='review_complete'?'scan-good':'scan-warn')+'">'+esc(agencyStatus)+'</span></div><p>'+esc(reviewReason)+'</p>'+
-   '<div class="scan-review-meta">بازبین‌های پاسخ‌داده: '+esc(agency.agents_ok??'—')+' از ۳ · انصراف/خطا: '+esc(agency.agents_abstained??'—')+' · تصمیم: '+esc(agency.recommendation||'wait')+'</div>'+
+   '<div class="scan-review-meta">بازبین‌های پاسخ‌داده: '+esc(agency.agents_ok??'—')+' از ۳ · انصراف/خطا: '+esc(agency.agents_abstained??'—')+' · تصمیم: '+esc(agencyRecommendation)+'</div>'+
    (agentCards?'<div class="scan-review-agents">'+agentCards+'</div>':'<div class="scan-review-detail">جزئیات بازبین‌ها در پاسخ سرور موجود نیست. '+esc(agency.reason||'')+'</div>')+'</section>';
   out.innerHTML='<div class="scan-report"><div class="scan-report-head"><strong>گزارش پژوهشی بازارها</strong><span class="scan-report-time">زمان تحلیل: '+esc(d.as_of||'—')+'</span></div><div class="scan-table-wrap"><table><thead><tr><th>بازار</th><th>سیگنال</th><th>اطمینان</th><th>اجماع عوامل (۶ جهت‌دار از ۸ متخصص)</th><th>پیش‌بینی Chronos-3</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">داده‌ای دریافت نشد</td></tr>')+'</tbody></table></div><section class="scan-watch-section"><b>علت تصمیم هر بازار</b><div class="scan-watch-grid">'+(diagCards||'<div class="scan-watch-detail">داده تشخیصی موجود نیست.</div>')+'</div></section><section class="scan-watch-section"><b>فهرست پایش فرصت‌های نزدیک به اجماع ('+watchItems.length+')</b><div class="scan-watch-list">'+watchHtml+'</div></section><div class="scan-summary"><div class="scan-summary-card"><b>موتور انتخاب</b><span>'+esc(modeLabel)+'</span><span>'+esc(sel.summary||'توضیحی ارائه نشده')+'</span></div><div class="scan-summary-card"><b>بازبینی پژوهشی Ollama</b><span>'+esc(agencyStatus)+' · '+esc(agency.recommendation||'wait')+'</span><span>'+esc(reviewReason)+'</span></div></div>'+reviewHtml+(diagLines.length?'<div class="scan-diagnostics"><b>جزئیات فنی برای عیب‌یابی</b><br>'+diagLines.map(esc).join('<br>')+'</div>':'<div class="scan-note">خطای فنی ثبت‌شده‌ای از سرور دریافت نشد.</div>')+'<div class="scan-note">این گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.</div></div>';
  }catch(e){
