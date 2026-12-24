@@ -357,8 +357,10 @@ class RiskRequest(APIInputModel):
 
 
 class PaperTradeRequest(RiskRequest):
-    market: Literal["Crypto", "Gold", "Forex"]
-    symbol: str = Field(min_length=2, max_length=20)
+    # Non-crypto markets remain in the repository but are disabled in this release.
+    market: Literal["Crypto"]
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD",
+                    "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD", "LTC/USD"]
     side: Literal["long", "short"]
     take_profit: float | None = Field(default=None, gt=0)
     auto_manage: bool = True
@@ -372,13 +374,13 @@ class CloseTradeRequest(APIInputModel):
 
 
 class StrategyRequest(APIInputModel):
-    symbol: Literal["BTCUSD", "ETHUSD", "XAUUSD", "EURUSD"] = "BTCUSD"
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"] = "BTCUSD"
     interval: Literal["15m", "1h", "4h", "1d"] = "1h"
     balance: float = Field(default=1, gt=0)
     max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=MAX_RISK_PCT)
 
 class BacktestRequest(APIInputModel):
-    symbol: Literal["BTCUSD", "ETHUSD", "XAUUSD", "EURUSD"] = "BTCUSD"
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"] = "BTCUSD"
     interval: Literal["1h", "4h", "1d"] = "1h"
     fast_ema: int = Field(default=20, ge=5, le=50)
     slow_ema: int = Field(default=50, ge=20, le=200)
@@ -701,33 +703,29 @@ def research_memory(limit: int = 30, agent: str | None = None,
 
 @app.get("/api/markets")
 async def markets():
+    """Crypto-only live quote feed. Gold/forex provider code is retained but not exposed."""
     timeout = httpx.Timeout(8.0, connect=5.0)
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
         jobs = [
-            *[market_item(client, "Crypto", label, lambda c, sym=sym: crypto_price(c, sym))
-              for sym, label in (("BTCUSD","BTC/USD"),("ETHUSD","ETH/USD"),("SOLUSD","SOL/USD"),
-                                 ("XRPUSD","XRP/USD"),("DOGEUSD","DOGE/USD"),("LTCUSD","LTC/USD"))],
-            market_item(client, "Gold", "XAU/USD", gold_price),
-            market_item(client, "Metals", "XAG/USD", lambda c: get_metal_price(c, "XAG")),
-            market_item(client, "Forex", "EUR/USD", lambda c: forex_pair_price(c, "EUR")),
-            market_item(client, "Forex", "GBP/USD", lambda c: forex_pair_price(c, "GBP")),
-            market_item(client, "Forex", "USD/JPY", lambda c: forex_pair_price(c, "JPY", inverse=False)),
-            market_item(client, "Forex", "AUD/USD", lambda c: forex_pair_price(c, "AUD")),
+            market_item(client, "Crypto", label, lambda c, sym=sym: crypto_price(c, sym))
+            for sym, label in (("BTCUSD","BTC/USD"),("ETHUSD","ETH/USD"),("SOLUSD","SOL/USD"),
+                               ("XRPUSD","XRP/USD"),("DOGEUSD","DOGE/USD"),("LTCUSD","LTC/USD"))
         ]
         items = await asyncio.gather(*jobs)
     return {"items": items, "as_of": now_iso(),
-            "notice": "قیمت‌ها از سرویس‌های عمومی دریافت می‌شوند؛ برای معامله به‌تنهایی کافی نیستند."}
+            "notice": "فقط بازار رمزارزها فعال است؛ داده‌ها از Kraken دریافت می‌شوند و برای معامله به‌تنهایی کافی نیستند."}
 
 
 @app.get("/api/markets/klines")
 async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int = 128):
+    # Hard runtime gate: only Kraken crypto symbols are available to any caller.
     allowed_symbols = KRAKEN_PAIRS
     yahoo_symbols = {"GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
     biquote_symbols = {"XAUUSD", "XAGUSD", "EURUSD"}
     kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
 
-    if symbol not in {**allowed_symbols, **yahoo_symbols} and symbol not in biquote_symbols:
-        raise HTTPException(422, "Unsupported market symbol.")
+    if symbol not in allowed_symbols:
+        raise HTTPException(422, "Only cryptocurrency markets are enabled in this release.")
     if interval not in kraken_intervals or not 32 <= limit <= 512:
         raise HTTPException(422, "Unsupported interval or candle count (32?512).")
 
@@ -1157,14 +1155,10 @@ async def analyze_strategy(
         result["reason"] = "تأیید چندبازه‌ای دریافت نشد: " + mtf["reason"]
 
     async with httpx.AsyncClient(timeout=8.0) as client:
-        if payload.symbol in ("BTCUSD", "ETHUSD"):
-            quote = await crypto_price(client, payload.symbol)
-        elif payload.symbol == "XAUUSD":
-            quote = await gold_price(client)
-        else:
-            quote = await forex_price(client)
+        quote = await crypto_price(client, payload.symbol)
     entry = float(quote["price"])
-    result["symbol"] = {"BTCUSD":"BTC/USD","ETHUSD":"ETH/USD","XAUUSD":"XAU/USD","EURUSD":"EUR/USD"}[payload.symbol]
+    result["symbol"] = {"BTCUSD":"BTC/USD","ETHUSD":"ETH/USD","SOLUSD":"SOL/USD",
+                        "XRPUSD":"XRP/USD","DOGEUSD":"DOGE/USD","LTCUSD":"LTC/USD"}[payload.symbol]
     result["interval"] = payload.interval
     result["max_hold_minutes"] = {"15m": 240, "1h": 1440, "4h": 2880, "1d": 10080}[payload.interval]
     result["entry_reference"] = entry
@@ -1325,13 +1319,13 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
 
 @app.post("/api/strategy/scan")
 async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
-    """Compare four markets; optional Chronos-3 + Ollama rank only risk-approved setups."""
+    """Compare BTC and ETH; optional Chronos-3 + Ollama rank only risk-approved setups."""
     authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
     chronos_failures = []
-    symbols = (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"),
-               ("XAUUSD", "Gold"), ("EURUSD", "Forex"))
+    # Keep the automatic research scan focused on the two deepest core crypto markets.
+    symbols = (("BTCUSD", "Crypto"), ("ETHUSD", "Crypto"))
     for symbol, market in symbols:
         try:
             item = await analyze_strategy(StrategyRequest(symbol=symbol, interval="1h",

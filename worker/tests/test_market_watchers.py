@@ -917,11 +917,11 @@ class MarketIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
                 if call.args[0]["observation_type"] == "candle_ai_insight"
             ]
 
-            self.assertEqual(first["snapshots"], 10)
-            self.assertEqual(first["ai_stored"], 10)
-            self.assertEqual(second["snapshots"], 10)
+            self.assertEqual(first["snapshots"], 6)
+            self.assertEqual(first["ai_stored"], 6)
+            self.assertEqual(second["snapshots"], 6)
             self.assertEqual(second["ai_stored"], 0)
-            self.assertEqual(len(ai_records), 10)
+            self.assertEqual(len(ai_records), 6)
             for record in ai_records:
                 data = record["data"]
                 source_metrics = fake_candle_metrics(
@@ -934,8 +934,8 @@ class MarketIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
                     record["summary"], "Structured AI insight returned."
                 )
 
-            self.assertEqual(ollama_mock.await_count, 4)
-            self.assertEqual(len(mw._MARKET_AI_PERSISTED), 10)
+            self.assertEqual(ollama_mock.await_count, 2)
+            self.assertEqual(len(mw._MARKET_AI_PERSISTED), 6)
 
         finally:
             mw._MARKET_AI_CACHE_BUCKET = original_bucket
