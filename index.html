@@ -233,14 +233,16 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
 .prime-orbit{position:absolute;width:min(82%,280px);aspect-ratio:1;border:1px solid #51c9ff55;border-radius:50%;box-shadow:0 0 34px #1b9de633,inset 0 0 30px #279dce22;animation:primeOrbit 16s linear infinite}
 .prime-orbit:before,.prime-orbit:after{content:"";position:absolute;inset:12%;border:1px dashed #7b9bff66;border-radius:50%;transform:rotateX(68deg) rotate(25deg)}
 .prime-orbit:after{inset:23%;transform:rotateX(68deg) rotate(-35deg);border-color:#54e6df66}
-.prime-avatar-image{display:block;position:relative;width:132px;height:132px;object-fit:cover;object-position:center 35%;border-radius:50%;border:1px solid #91eaffaa;box-shadow:0 0 18px #36c9ff88,0 0 42px #258bd966;animation:primeAvatarFloat 6s ease-in-out infinite;}
-@keyframes primeAvatarFloat{0%,100%{transform:translateY(0);filter:brightness(.96)}50%{transform:translateY(-3px);filter:brightness(1.08)}}
-@media(prefers-reduced-motion:reduce){.prime-avatar-image{animation:none}}
-.prime-avatar-placeholder{position:relative;width:150px;height:190px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 22px #37caff66)}
-.prime-avatar-halo{position:absolute;width:132px;height:132px;top:5px;border-radius:50%;background:radial-gradient(circle,#7beaff55,#3179c733 48%,transparent 72%);border:1px solid #81eaff66;box-shadow:0 0 30px #38bfff66}
-.prime-avatar-bust{position:absolute;bottom:0;width:132px;height:154px;border-radius:48% 48% 18% 18%/38% 38% 16% 16%;background:linear-gradient(120deg,#8bd9f4 0%,#496eaa 28%,#172a4d 56%,#7b78ca 100%);clip-path:polygon(28% 0,72% 0,83% 16%,82% 48%,100% 100%,0 100%,18% 48%,17% 16%);opacity:.78}
-.prime-avatar-bust:before{content:"";position:absolute;left:30%;top:0;width:40%;height:54%;border-radius:45% 45% 42% 42%;background:linear-gradient(110deg,#c8f5ff,#789dd2 55%,#344a80);box-shadow:0 0 16px #9beaff}
-.prime-avatar-bust:after{content:"";position:absolute;left:23%;top:3%;width:54%;height:25%;border-radius:60% 60% 20% 20%;background:linear-gradient(90deg,#1a2343,#a2c8e8 50%,#202c50)}
+.prime-avatar-placeholder{position:relative;width:190px;height:190px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 24px #37caff77)}
+.prime-avatar-svg{width:184px;height:184px;overflow:visible;animation:primeNeuralFloat 7s ease-in-out infinite}
+.prime-avatar-svg .face-line{fill:none;stroke:#8ceeff;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 4px #46dfff)}
+.prime-avatar-svg .fine-line{fill:none;stroke:#5c9fff;stroke-width:.8;opacity:.78}
+.prime-avatar-svg .node{fill:#b7f7ff;filter:drop-shadow(0 0 4px #36cfff);transform-box:fill-box;transform-origin:center;animation:primeNodePulse 2.8s ease-in-out infinite alternate}
+.prime-avatar-svg .node:nth-of-type(2n){animation-delay:.8s}
+.prime-avatar-svg .orbit-line{fill:none;stroke:#43d9ff;stroke-width:.7;stroke-dasharray:2 5;opacity:.65}
+@keyframes primeNeuralFloat{0%,100%{transform:translateY(0) scale(1);filter:brightness(.95)}50%{transform:translateY(-4px) scale(1.025);filter:brightness(1.22)}}
+@keyframes primeNodePulse{from{opacity:.45;transform:scale(.7)}to{opacity:1;transform:scale(1.35)}}
+@media(prefers-reduced-motion:reduce){.prime-avatar-svg,.prime-avatar-svg .node{animation:none}}
 .prime-core h3{position:relative;margin:12px 0 0;font-size:16px;color:#e8faff;letter-spacing:1px}
 .prime-core p{position:relative;margin:4px 0 10px;color:#83b8d8;font-size:11px}
 .prime-voice-controls{position:relative;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
@@ -415,8 +417,19 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  </div>
  <div class="prime-core">
   <div class="prime-orbit" aria-hidden="true"></div>
-  <div class="prime-avatar-placeholder" role="img" aria-label="چهره آواتار هوش مصنوعی HAMRAH PRIME">
-   <img class="prime-avatar-image" src="assets/hamrah-prime-avatar.jpg" alt="چهره اختصاصی HAMRAH PRIME" width="128" height="128" decoding="async" fetchpriority="high">
+  <div class="prime-avatar-placeholder" role="img" aria-label="آواتار خطی هوش مصنوعی در شبکه کهکشانی">
+   <svg class="prime-avatar-svg" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <defs><radialGradient id="primeNebula"><stop stop-color="#35dfff" stop-opacity=".3"/><stop offset="1" stop-color="#123b83" stop-opacity="0"/></radialGradient></defs>
+    <circle cx="100" cy="94" r="91" fill="url(#primeNebula)"/>
+    <ellipse class="orbit-line" cx="100" cy="98" rx="91" ry="39" transform="rotate(-24 100 98)"/>
+    <ellipse class="orbit-line" cx="100" cy="98" rx="82" ry="54" transform="rotate(54 100 98)"/>
+    <path class="fine-line" d="M20 55 52 72 34 112 70 151 100 176 132 151 166 112 148 72 180 55M34 112 72 96 100 176 128 96 166 112M52 72 78 42 100 27 122 42 148 72"/>
+    <path class="face-line" d="M62 79 C62 49 77 34 100 34 C123 34 138 49 138 79 L136 105 C134 130 119 147 100 150 C81 147 66 130 64 105 Z"/>
+    <path class="face-line" d="M75 91 Q85 84 94 91 M106 91 Q115 84 125 91 M84 98 Q88 101 92 98 M108 98 Q112 101 116 98 M100 96 L97 116 Q100 120 104 116 M88 128 Q100 135 112 128"/>
+    <path class="fine-line" d="M72 72 Q100 54 128 72 M67 111 Q100 161 133 111 M83 151 72 174 100 187 128 174 117 151"/>
+    <path class="face-line" d="M82 151 75 174 M118 151 125 174 M75 174 Q100 185 125 174"/>
+    <g class="node"><circle cx="52" cy="72" r="2.6"/><circle cx="148" cy="72" r="2.6"/><circle cx="34" cy="112" r="2.2"/><circle cx="166" cy="112" r="2.2"/><circle cx="100" cy="27" r="2.8"/><circle cx="100" cy="176" r="2.5"/><circle cx="20" cy="55" r="1.8"/><circle cx="180" cy="55" r="1.8"/><circle cx="72" cy="96" r="1.8"/><circle cx="128" cy="96" r="1.8"/></g>
+   </svg>
   </div>
   <h3>HAMRAH PRIME</h3><p>همراه هوشمند · رابط صوتی فارسی</p>
   <div class="prime-voice-controls">
@@ -1414,11 +1427,15 @@ document.addEventListener('click', async (event) => {
  if(!mic||!send||!field||!status)return;
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let recognition=null,listening=false;
  function speak(text){
-  if(!('speechSynthesis' in window)){status.textContent='صدای خروجی در این مرورگر پشتیبانی نمی‌شود.';return}
+  if(!('speechSynthesis' in window)){status.textContent='پخش گفتار در این مرورگر پشتیبانی نمی‌شود.';return}
   const clean=String(text||'').trim();if(!clean)return;
-  window.speechSynthesis.cancel();const utterance=new SpeechSynthesisUtterance(clean);utterance.lang='fa-IR';utterance.rate=.94;utterance.pitch=1.08;
-  const voices=window.speechSynthesis.getVoices();const fa=voices.find(v=>/^fa(-|_)/i.test(v.lang))||voices.find(v=>/female|zira|sara|samantha/i.test(v.name));
-  if(fa)utterance.voice=fa;window.speechSynthesis.speak(utterance);
+  const voices=window.speechSynthesis.getVoices();
+  const fa=voices.find(v=>/^fa(-|_)/i.test(v.lang));
+  if(!fa){status.textContent='صدای فارسی روی دستگاه/مرورگر پیدا نشد؛ برای جلوگیری از خواندن با لهجه اشتباه، پاسخ صوتی پخش نشد. صدای فارسی سیستم را نصب یا فعال کن.';return}
+  window.speechSynthesis.cancel();
+  const utterance=new SpeechSynthesisUtterance(clean);utterance.lang='fa-IR';utterance.voice=fa;utterance.rate=.9;utterance.pitch=1.02;
+  utterance.onerror=()=>{status.textContent='پخش صدای فارسی ناموفق بود؛ متن پاسخ همچنان در پنل موجود است.'};
+  window.speechSynthesis.speak(utterance);
  }
  $('primeSpeakButton')?.addEventListener('click',()=>speak('سلام. همراه هوشمند شما آماده دریافت فرمان است.'));
  function stopMic(){if(recognition){try{recognition.stop()}catch(_){}}listening=false;mic.classList.remove('mic-on');mic.textContent='🎙 روشن‌کردن میکروفن'}
