@@ -382,7 +382,7 @@ class StrategyRequest(APIInputModel):
     max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=MAX_RISK_PCT)
 
 class BacktestRequest(APIInputModel):
-    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"] = "BTCUSD"
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
     interval: Literal["1h", "4h", "1d"] = "1h"
     fast_ema: int = Field(default=20, ge=5, le=50)
     slow_ema: int = Field(default=50, ge=20, le=200)
