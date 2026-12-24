@@ -92,6 +92,19 @@ async def handle_packet(packet: dict[str, Any], client: httpx.AsyncClient, ws, s
     await send_packet(ws, send_lock, result)
 
 
+async def heartbeat_loop(ws, send_lock: asyncio.Lock) -> None:
+    """Keep the Durable Object aware that this relay is alive, even when idle."""
+    while True:
+        await asyncio.sleep(15)
+        try:
+            await send_packet(ws, send_lock, {"type": "heartbeat", "at": int(asyncio.get_running_loop().time())})
+        except Exception:
+            try:
+                await ws.close(code=1011, reason="Relay heartbeat failed")
+            finally:
+                raise
+
+
 async def run_connection() -> None:
     headers = {"Authorization": f"Bearer {BRIDGE_TOKEN}"}
     timeout = httpx.Timeout(155.0, connect=5.0)
@@ -104,6 +117,7 @@ async def run_connection() -> None:
             LOG.info("Connected to HAMRAH Cloudflare bridge")
             active: set[asyncio.Task] = set()
             send_lock = asyncio.Lock()
+            heartbeat_task = asyncio.create_task(heartbeat_loop(ws, send_lock))
 
             def task_done(task: asyncio.Task) -> None:
                 active.discard(task)
@@ -114,15 +128,23 @@ async def run_connection() -> None:
                 except Exception as exc:
                     LOG.warning("Relay request task failed: %s", type(exc).__name__)
 
-            async for raw in ws:
-                try:
-                    packet = json.loads(raw)
-                    if isinstance(packet, dict):
-                        task = asyncio.create_task(handle_packet(packet, client, ws, send_lock))
-                        active.add(task)
-                        task.add_done_callback(task_done)
-                except (json.JSONDecodeError, TypeError):
-                    LOG.warning("Ignored malformed bridge packet")
+            try:
+                async for raw in ws:
+                    try:
+                        packet = json.loads(raw)
+                        if isinstance(packet, dict) and packet.get("type") == "request":
+                            task = asyncio.create_task(handle_packet(packet, client, ws, send_lock))
+                            active.add(task)
+                            task.add_done_callback(task_done)
+                    except (json.JSONDecodeError, TypeError):
+                        LOG.warning("Ignored malformed bridge packet")
+            finally:
+                heartbeat_task.cancel()
+                await asyncio.gather(heartbeat_task, return_exceptions=True)
+                for task in active:
+                    task.cancel()
+                if active:
+                    await asyncio.gather(*active, return_exceptions=True)
 
 
 async def main() -> None:
@@ -146,7 +168,7 @@ async def main() -> None:
                     detail = f" (code={code}, reason={str(reason)[:160]})"
             LOG.warning("Bridge disconnected (%s)%s; retrying in %ss", type(exc).__name__, detail, delay)
             await asyncio.sleep(delay + random.random())
-            delay = min(delay * 2, 60)
+            delay = min(delay * 2, 20)
 
 
 if __name__ == "__main__":

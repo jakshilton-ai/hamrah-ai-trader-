@@ -905,6 +905,10 @@ async function checkAI(){
  finally{button.disabled=false}
 }
 $('checkAI').addEventListener('click',checkAI);
+// Keep private-worker status fresh automatically; manual checks remain available.
+setTimeout(()=>{if(document.visibilityState==='visible')checkAI()},1800);
+setInterval(()=>{if(document.visibilityState==='visible')checkAI()},60000);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkAI()});
 async function sendOllamaMessage(){
  const base=apiBase(),message=$('aiPrompt').value.trim(),button=$('askOllama'),output=$('ollamaReply');
  if(!message){output.textContent='ابتدا سؤال خود را بنویسید.';$('aiPrompt').focus();return}

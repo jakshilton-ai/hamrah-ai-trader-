@@ -76,14 +76,19 @@ export class HamrahBridge extends DurableObject {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server, ["relay"]);
-      server.serializeAttachment({ role: "relay", connectedAt: Date.now() });
+      server.serializeAttachment({ role: "relay", connectedAt: Date.now(), lastHeartbeatAt: Date.now() });
       return new Response(null, { status: 101, webSocket: client });
     }
 
     if (url.pathname !== "/dispatch" || request.method !== "POST") {
       return new Response("Not found", { status: 404 });
     }
-    const sockets = this.ctx.getWebSockets("relay").filter(ws => ws.readyState === WebSocket.OPEN);
+    const now = Date.now();
+    const sockets = this.ctx.getWebSockets("relay").filter(ws => {
+      if (ws.readyState !== WebSocket.OPEN) return false;
+      const attachment = ws.deserializeAttachment() || {};
+      return attachment.role === "relay" && now - Number(attachment.lastHeartbeatAt || 0) < 45000;
+    });
     if (sockets.length === 0) {
       return Response.json({ error: "HAMRAH laptop relay is offline", live_trading: false }, { status: 503 });
     }
@@ -123,6 +128,12 @@ export class HamrahBridge extends DurableObject {
       packet = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message));
     } catch {
       socket.close(1003, "Invalid JSON");
+      return;
+    }
+    if (packet.type === "heartbeat") {
+      const attachment = socket.deserializeAttachment() || {};
+      socket.serializeAttachment({ ...attachment, lastHeartbeatAt: Date.now() });
+      try { socket.send(JSON.stringify({ type: "heartbeat_ack" })); } catch {}
       return;
     }
     if (packet.type !== "response" || typeof packet.id !== "string") return;
