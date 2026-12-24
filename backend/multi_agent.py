@@ -19,7 +19,11 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
         votes = [_vote(n, "wait", "داده شاخص‌ها ناقص یا نامعتبر است.") for n in AGENT_NAMES]
         return {"version":"HAMRAH-MULTI-AGENT-v1","agent_count":8,
                 "mode":"deterministic_specialists","decision":"wait","approved":False,
-                "votes":votes,"reason":"Data quality gate rejected the analysis."}
+                "votes":votes,"consensus":{"long":0,"short":0,"required":4},
+                "risk_gate":{"passed":False,"status":"not_evaluated",
+                             "reason":"invalid_or_incomplete_indicators","risk_pct":None,
+                             "max_risk_pct":max_risk_pct},
+                "reason":"Data quality gate rejected the analysis."}
 
     ema20, ema50 = float(indicators["ema20"]), float(indicators["ema50"])
     rsi, atr = float(indicators["rsi14"]), float(indicators["atr14"])
