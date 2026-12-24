@@ -412,26 +412,15 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
 
-<section class="prime-cockpit" id="primeCockpit" aria-label="اتاق فرمان فضایی HAMRAH PRIME">
- <div class="prime-side">
-  <div class="prime-readout"><b>MARKET INTELLIGENCE</b><span>پایش BTC · ETH · XAU · EUR/USD<br>تحلیل چندعاملی و کنترل ریسک</span></div>
-  <div class="prime-readout"><b>SECURE OWNER SESSION</b><span>نشست خصوصی مالک<br>تأیید هویت سمت سرور فعال است</span></div>
+<section class="card" id="primeCockpit" style="margin-top:12px">
+ <div class="row"><strong>HAMRAH CRYPTO PRIME</strong><span class="green">مرکز هوشمند رمزارزها</span></div>
+ <p class="muted" style="font-size:11px">پایش BTC و ETH · تحلیل چندعاملی · کنترل ریسک · دسترسی خصوصی مالک</p>
+ <div class="row">
+  <button type="button" id="primeMicButton" class="secondary">🎙 روشن‌کردن میکروفن</button>
+  <button type="button" id="primeSpeakButton" class="secondary">🔊 آزمون صدا</button>
  </div>
- <div class="prime-core">
-  <div class="prime-orbit" aria-hidden="true"></div>
-  <div class="prime-avatar-placeholder" role="img" aria-label="آواتار زن هوش مصنوعی HAMRAH PRIME"><img src="assets/hamrah-prime-avatar.jpg" alt="آواتار زن HAMRAH PRIME" loading="eager"></div>
-  <h3>HAMRAH PRIME</h3><p>همراه هوشمند · رابط صوتی فارسی</p>
-  <div class="prime-voice-controls">
-   <button type="button" id="primeMicButton" class="secondary">🎙 روشن‌کردن میکروفن</button>
-   <button type="button" id="primeSpeakButton" class="secondary">🔊 آزمون صدا</button>
-  </div>
-  <div class="prime-voice-status" id="primeVoiceStatus" aria-live="polite">رابط صوتی آماده است · برای فرمان صوتی، میکروفن را روشن کن.</div>
-  <div class="prime-command"><input id="primeVoiceCommand" type="text" maxlength="1000" placeholder="فرمان یا پرسش خود را بنویس…"><button id="primeSendCommand" type="button" class="secondary">ارسال به هوش مصنوعی</button></div>
- </div>
- <div class="prime-side">
-  <div class="prime-readout"><b>RISK PROTOCOL</b><span>حداکثر ریسک ۱٪<br>فقط معاملات آزمایشی با تأیید مالک</span></div>
-  <div class="prime-readout"><b>EXECUTION STATUS</b><span>معاملات واقعی: غیرفعال<br>هیچ فرمانی بدون تأیید صریح اجرا نمی‌شود</span></div>
- </div>
+ <div class="muted" id="primeVoiceStatus" aria-live="polite" style="font-size:11px;margin:8px 0">رابط صوتی آماده است · برای فرمان صوتی، میکروفن را روشن کن.</div>
+ <div class="row"><input id="primeVoiceCommand" type="text" maxlength="1000" placeholder="فرمان یا پرسش خود را بنویس…"><button id="primeSendCommand" type="button" class="secondary">ارسال</button></div>
 </section>
 
 <div class="stats">
