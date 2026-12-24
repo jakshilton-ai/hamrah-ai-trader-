@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+from httpx import AsyncClient as RealAsyncClient
 
 from ai_bridge import worker_config, worker_health
 
@@ -27,7 +28,7 @@ class WorkerHealthTests(unittest.IsolatedAsyncioTestCase):
             "AI_WORKER_URL": "https://bridge.example",
             "AI_WORKER_TOKEN": "secret-token",
         }), patch("ai_bridge.httpx.AsyncClient", side_effect=lambda **kwargs:
-                 httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)):
+                 RealAsyncClient(transport=httpx.MockTransport(handler), **kwargs)):
             result = await worker_health()
 
         self.assertEqual(result["status"], "reachable")
@@ -42,7 +43,7 @@ class WorkerHealthTests(unittest.IsolatedAsyncioTestCase):
             "AI_WORKER_URL": "https://bridge.example",
             "AI_WORKER_TOKEN": "secret-token",
         }), patch("ai_bridge.httpx.AsyncClient", side_effect=lambda **kwargs:
-                 httpx.AsyncClient(transport=httpx.MockTransport(handler), **kwargs)):
+                 RealAsyncClient(transport=httpx.MockTransport(handler), **kwargs)):
             result = await worker_health()
 
         self.assertEqual(result["status"], "unreachable")
