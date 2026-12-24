@@ -812,16 +812,23 @@ async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int
                 source = "Yahoo Finance chart data"
                 volume_type = "reported_volume"
 
+        # Provider timestamps are candle-open times. Remove any still-forming bar
+        # before calculating indicators; malformed/future rows remain for quality rejection.
+        from market_quality import assess_candle_quality, filter_closed_candles
+        provider_candle_count = len(candles)
+        candles = filter_closed_candles(candles, interval)
+        excluded_open_candles = provider_candle_count - len(candles)
         if len(candles) < 60:
-            raise ValueError(f"Only {len(candles)} valid closed candles; at least 60 are required.")
+            raise ValueError(f"Only {len(candles)} closed candles remain after excluding open bars; at least 60 are required.")
 
-        from market_quality import assess_candle_quality
         quality = assess_candle_quality(candles, interval)
         if not quality["valid"]:
             raise ValueError("Market data quality gate rejected feed: " + "; ".join(quality["issues"]))
 
         return {"symbol": symbol, "interval": interval, "candles": candles,
                 "source": source, "volume_type": volume_type, "count": len(candles),
+                "provider_candle_count": provider_candle_count,
+                "excluded_open_candles": excluded_open_candles,
                 "quality": quality}
     except HTTPException:
         raise
