@@ -1,11 +1,11 @@
 {
-  "name": "HAMRAH AI TRADER",
-  "short_name": "HAMRAH",
+  "name": "HAMRAH CRYPTO PRIME",
+  "short_name": "HAMRAH CRYPTO",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#07111f",
   "theme_color": "#07111f",
-  "description": "داشبورد آزمایشی و آفلاین پایش بازار و ثبت معاملات کاغذی"
+  "description": "داشبورد رمزارزها، تحلیل بازار و معاملات کاغذی HAMRAH"
 }
