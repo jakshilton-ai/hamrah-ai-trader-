@@ -1072,7 +1072,9 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     macd_signal = _ema(macd_series[-30:], 9)
     macd_hist = macd_line - macd_signal
     avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
-    volume_ratio = volumes[-1] / avg_volume if avg_volume > 0 else 1.0
+    # Missing volume history must never be interpreted as a healthy 1.0 ratio.
+    volume_available = avg_volume > 0
+    volume_ratio = volumes[-1] / avg_volume if volume_available else 0.0
     last = closes[-1]
     long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio >= 0.8])
     short_points = sum([ema20 < ema50, last < ema20, macd_hist < 0, 32 <= rsi <= 50, volume_ratio >= 0.8])
@@ -1082,7 +1084,8 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
         "signal": side or "wait", "confidence": round(points * 20, 1),
         "indicators": {"ema20": round(ema20, 8), "ema50": round(ema50, 8),
             "rsi14": round(rsi, 2), "atr14": round(atr, 8),
-            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio, 3)},
+            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio, 3),
+            "volume_available": volume_available},
         "score": {"long": long_points, "short": short_points}, "entry_reference": last,
         "notice": "تحلیل تکنیکال قاعده‌محور است؛ پیش‌بینی قطعی یا توصیه سرمایه‌گذاری نیست. پیشنهاد باید توسط کاربر تأیید شود."
     }
@@ -1440,7 +1443,19 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
     # selected, already risk-approved candidate. Their output never authorizes
     # an entry, changes sizing, or overrides the deterministic risk engine.
     agency_review = {"status": "not_run", "recommendation": "wait",
-                     "reason": "no_risk_approved_candidate_or_ollama_unavailable"}
+                     "reason": "no_risk_approved_candidate"}
+    if not eligible:
+        agency_review["reason"] = "no_risk_approved_candidate"
+    elif not best:
+        agency_review["reason"] = (
+            "market_selector_abstained" if ai_result.get("mode") == "ollama_abstained"
+            else "market_selector_unavailable" if ollama_error
+            else "no_candidate_selected"
+        )
+    elif worker.get("status") != "reachable":
+        agency_review["reason"] = "worker_unavailable"
+    elif worker.get("ollama") != "connected":
+        agency_review["reason"] = "ollama_unavailable"
     if best and worker.get("status") == "reachable" and worker.get("ollama") == "connected":
         try:
             agency_review = await run_agency_review({
