@@ -934,7 +934,7 @@ class MarketIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
                     record["summary"], "Structured AI insight returned."
                 )
 
-            self.assertEqual(ollama_mock.await_count, 4)
+            self.assertEqual(ollama_mock.await_count, 2)
             self.assertEqual(len(mw._MARKET_AI_PERSISTED), 6)
 
         finally:
