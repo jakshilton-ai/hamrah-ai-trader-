@@ -629,7 +629,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
   </div>
   <button id="analyzeStrategy">تحلیل بازار و ساخت پیشنهاد</button>
   <div id="strategyResult" class="empty">هنوز تحلیلی اجرا نشده است.</div>
-  <small class="muted">این دکمه تحلیل تکنیکال و رأی ۸ عامل را اجرا می‌کند. تحلیل چندبازاریِ مجهز به Ollama و پیش‌بینی کمکی Chronos-3 در بخش «انتخاب هوشمند بازار» اجرا می‌شود؛ وضعیت واقعی اتصال را در «موتورهای هوش مصنوعی محلی» ببین. اگر موتور قطع باشد یا AI از انتخاب خودداری کند، هیچ پیشنهاد خودکاری برای ورود تأیید نمی‌شود.</small>
+  <small class="muted">این دکمه تحلیل تکنیکال و ارزیابی ۸ متخصص (۶ رأی جهت‌دار و ۲ کنترل ریسک/بازبینی) را اجرا می‌کند. تحلیل چندبازاریِ مجهز به Ollama و پیش‌بینی کمکی Chronos-3 در بخش «انتخاب هوشمند بازار» اجرا می‌شود؛ وضعیت واقعی اتصال را در «موتورهای هوش مصنوعی محلی» ببین. اگر موتور قطع باشد یا AI از انتخاب خودداری کند، هیچ پیشنهاد خودکاری برای ورود تأیید نمی‌شود.</small>
  </div>
  <div class="card" style="margin-bottom:14px;border-color:#a78bfa">
   <strong>آزمایشگاه بک‌تست تاریخی HAMRAH</strong>
@@ -895,9 +895,12 @@ async function checkAI(){
   const workerLabel=d.status==='unreachable'?'Worker موقتاً در دسترس نیست':
    d.status==='auth_error'?'خطای احراز هویت Worker':'Worker: '+(d.status||'نامشخص');
   const apiLabel='API: متصل';
+  const chronosStatus=d.forecast_status==='not_loaded'&&d.forecast_load_mode==='on_demand'&&!d.forecast_loaded
+   ?'بارگذاری تنبل؛ هنگام نخستین پیش‌بینی'
+   :(d.forecast_status||d.kronos||'نامشخص');
   $('aiStatus').textContent=(d.status==='unreachable'||d.status==='auth_error'?apiLabel+' | '+workerLabel:'وضعیت سرور: '+(d.status||'نامشخص'))+
    ' | Ollama: '+(d.ollama||'نامشخص')+
-   ' | Chronos-3: '+(d.forecast_status||d.kronos||'نامشخص')+
+   ' | Chronos-3: '+chronosStatus+
    ' | مدل زبانی: '+(d.ollama_model||'—')+
    ' | مدل کندلی: '+(d.forecast_model||d.kronos_model||'—')+
    (d.message?' | '+d.message:'');
@@ -1288,7 +1291,7 @@ document.addEventListener('click', async (event) => {
   const reviewHtml='<section class="scan-review"><div class="scan-review-title"><b>علت تصمیم بازبینی</b><span class="scan-pill '+(agency.status==='review_complete'?'scan-good':'scan-warn')+'">'+esc(agencyStatus)+'</span></div><p>'+esc(reviewReason)+'</p>'+
    '<div class="scan-review-meta">بازبین‌های پاسخ‌داده: '+esc(agency.agents_ok??'—')+' از ۳ · انصراف/خطا: '+esc(agency.agents_abstained??'—')+' · تصمیم: '+esc(agency.recommendation||'wait')+'</div>'+
    (agentCards?'<div class="scan-review-agents">'+agentCards+'</div>':'<div class="scan-review-detail">جزئیات بازبین‌ها در پاسخ سرور موجود نیست. '+esc(agency.reason||'')+'</div>')+'</section>';
-  out.innerHTML='<div class="scan-report"><div class="scan-report-head"><strong>گزارش پژوهشی بازارها</strong><span class="scan-report-time">زمان تحلیل: '+esc(d.as_of||'—')+'</span></div><div class="scan-table-wrap"><table><thead><tr><th>بازار</th><th>سیگنال</th><th>اطمینان</th><th>اجماع ۸ عامل</th><th>پیش‌بینی Chronos-3</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">داده‌ای دریافت نشد</td></tr>')+'</tbody></table></div><section class="scan-watch-section"><b>علت تصمیم هر بازار</b><div class="scan-watch-grid">'+(diagCards||'<div class="scan-watch-detail">داده تشخیصی موجود نیست.</div>')+'</div></section><section class="scan-watch-section"><b>فهرست پایش فرصت‌های نزدیک به اجماع ('+watchItems.length+')</b><div class="scan-watch-list">'+watchHtml+'</div></section><div class="scan-summary"><div class="scan-summary-card"><b>موتور انتخاب</b><span>'+esc(modeLabel)+'</span><span>'+esc(sel.summary||'توضیحی ارائه نشده')+'</span></div><div class="scan-summary-card"><b>بازبینی پژوهشی</b><span>'+esc(agencyStatus)+' · '+esc(agency.recommendation||'wait')+'</span><span>'+esc(reviewReason)+'</span></div></div>'+reviewHtml+(diagLines.length?'<div class="scan-diagnostics"><b>جزئیات فنی برای عیب‌یابی</b><br>'+diagLines.map(esc).join('<br>')+'</div>':'<div class="scan-note">خطای فنی ثبت‌شده‌ای از سرور دریافت نشد.</div>')+'<div class="scan-note">این گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.</div></div>';
+  out.innerHTML='<div class="scan-report"><div class="scan-report-head"><strong>گزارش پژوهشی بازارها</strong><span class="scan-report-time">زمان تحلیل: '+esc(d.as_of||'—')+'</span></div><div class="scan-table-wrap"><table><thead><tr><th>بازار</th><th>سیگنال</th><th>اطمینان</th><th>اجماع عوامل (۶ جهت‌دار از ۸ متخصص)</th><th>پیش‌بینی Chronos-3</th></tr></thead><tbody>'+(rows||'<tr><td colspan="5">داده‌ای دریافت نشد</td></tr>')+'</tbody></table></div><section class="scan-watch-section"><b>علت تصمیم هر بازار</b><div class="scan-watch-grid">'+(diagCards||'<div class="scan-watch-detail">داده تشخیصی موجود نیست.</div>')+'</div></section><section class="scan-watch-section"><b>فهرست پایش فرصت‌های نزدیک به اجماع ('+watchItems.length+')</b><div class="scan-watch-list">'+watchHtml+'</div></section><div class="scan-summary"><div class="scan-summary-card"><b>موتور انتخاب</b><span>'+esc(modeLabel)+'</span><span>'+esc(sel.summary||'توضیحی ارائه نشده')+'</span></div><div class="scan-summary-card"><b>بازبینی پژوهشی</b><span>'+esc(agencyStatus)+' · '+esc(agency.recommendation||'wait')+'</span><span>'+esc(reviewReason)+'</span></div></div>'+reviewHtml+(diagLines.length?'<div class="scan-diagnostics"><b>جزئیات فنی برای عیب‌یابی</b><br>'+diagLines.map(esc).join('<br>')+'</div>':'<div class="scan-note">خطای فنی ثبت‌شده‌ای از سرور دریافت نشد.</div>')+'<div class="scan-note">این گزارش صرفاً پژوهشی است؛ هیچ معامله‌ای باز نشده است.</div></div>';
  }catch(e){
   out.textContent='اسکن اجرا نشد: '+String(e.message||e)+'\\nاگر خطا 401 بود، توکن داشبورد در مرورگر معتبر نیست؛ آن را برای کسی ارسال نکن.';
  }finally{btn.disabled=false;}
