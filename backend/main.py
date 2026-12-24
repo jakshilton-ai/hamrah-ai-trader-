@@ -1165,9 +1165,13 @@ async def analyze_strategy(
     result["interval"] = payload.interval
     result["max_hold_minutes"] = {"15m": 240, "1h": 1440, "4h": 2880, "1d": 10080}[payload.interval]
     result["entry_reference"] = entry
-    if result.get("tradable"):
-        distance = result["indicators"]["atr14"] * 1.5
-        side = result["side"]
+    # Rebase every directional candidate's stop, target and size to the same
+    # live reference price, even when MTF later blocks it. This keeps the
+    # diagnostic risk geometry internally consistent without making it tradable.
+    side = result.get("side")
+    atr = float((result.get("indicators") or {}).get("atr14") or 0)
+    if side in ("long", "short") and atr > 0 and entry > 0:
+        distance = atr * 1.5
         result["stop_loss"] = round(entry-distance if side == "long" else entry+distance, 8)
         result["take_profit"] = round(entry+2*distance if side == "long" else entry-2*distance, 8)
         actual_risk_per_unit = abs(entry - result["stop_loss"])
@@ -1176,7 +1180,8 @@ async def analyze_strategy(
         raw_size = min(raw_size, wallet_balance / entry)
         result["size"] = math.floor(raw_size * 100000000) / 100000000
         result["risk_amount"] = round(actual_risk_per_unit * result["size"], 8)
-        if result["size"] <= 0:
+        result["risk_reward"] = 2.0
+        if result["size"] <= 0 and result.get("tradable"):
             result["tradable"] = False
             result["reason"] = "Position size is too small for the virtual wallet balance."
     # Eight deterministic specialist agents review every candidate. A failed
