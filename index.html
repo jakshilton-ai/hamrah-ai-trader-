@@ -544,6 +544,23 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <div class="status"><span>گزارش نهنگ‌ها و معامله‌گران عمومی</span><b id="traderMemoryCount">—</b></div>
  <div id="researchMemoryItems" class="empty">برای مشاهده حافظه پژوهشی، ابتدا با نشست امن مالک وارد شو.</div>
  <small class="muted">عامل اول کندل‌ها و نوسان BTC، ETH، طلا و EUR/USD را در چند بازه بررسی می‌کند؛ عامل دوم گزارش‌های عمومی نهنگ‌ها و معامله‌گران را می‌خواند. اطلاعات در Neon PostgreSQL ذخیره می‌شوند و گزارش‌ها تا راستی‌آزمایی مستقل قطعی نیستند.</small>
+ <div class="card" style="margin-top:14px;border-color:#4a7396">
+  <div class="row"><strong>حافظه تاریخی تصمیم‌های بازار</strong><span id="signalHistoryCount" class="muted">—</span></div>
+  <div id="signalHistoryStatus" class="empty">هنوز سابقه‌ای دریافت نشده است.</div>
+  <div id="signalHistoryItems" class="empty">پس از هر اسکن پژوهشی، تصمیم چهار بازار در اینجا ثبت می‌شود.</div>
+  <small class="muted">جهت و پیش‌بینی هر اسکن ذخیره می‌شود. دقت Chronos یا عوامل تا زمانی که قیمت‌های بعدی مستقل بررسی نشوند محاسبه نخواهد شد.</small>
+ </div>
+ <div class="card" style="margin-top:14px;border-color:#4a7396">
+  <div class="row"><strong>کارنامه معاملات آزمایشی بسته‌شده</strong><span id="paperPerformanceCount" class="muted">—</span></div>
+  <div id="paperPerformanceStatus" class="empty">در انتظار دریافت آمار معاملات.</div>
+  <div class="stats">
+   <div><div class="stat-label">نرخ برد</div><div class="stat-value" id="paperWinRate">—</div></div>
+   <div><div class="stat-label">سود/زیان خالص</div><div class="stat-value" id="paperNetPnl">—</div></div>
+   <div><div class="stat-label">امید ریاضی هر معامله</div><div class="stat-value" id="paperExpectancy">—</div></div>
+  </div>
+  <div id="paperPerformanceGroups" class="empty"></div>
+  <small class="muted">این کارنامه فقط نتایج Paper Trading است؛ کارمزد و لغزش در آن لحاظ نشده و معادل دقت پیش‌بینی هوش مصنوعی نیست.</small>
+ </div>
  <div class="card" style="margin-top:14px;border-color:#355b7c">
   <div class="row"><strong>حافظه خصوصی مالک</strong><button class="secondary" id="refreshOwnerMemory" type="button">به‌روزرسانی</button></div>
   <p class="muted" style="font-size:11px">دستورالعمل‌ها، تصمیم‌ها و یادداشت‌های پروژه فقط در فضای خصوصی مالک ذخیره می‌شوند.</p>
@@ -1306,6 +1323,32 @@ document.addEventListener('click', async (event) => {
     (item.source_url?' · <a target="_blank" rel="noopener" href="'+safe(item.source_url)+'">منبع عمومی</a>':'')+
     ' · '+safe(item.observation_type)+'</small></div>'
    ).join(''):'هنوز مشاهده‌ای در حافظه ثبت نشده است.';
+
+   const signalsResponse=await fetch(base()+'/api/research/signals?limit=12',{headers:{'X-Hamrah-Token':token()},cache:'no-store'});
+   const signals=await signalsResponse.json();if(!signalsResponse.ok)throw new Error(signals.detail||'خطای دریافت سابقه تصمیم‌ها');
+   $('signalHistoryCount').textContent=signals.total_snapshots+' ثبت · '+signals.pending_outcomes+' در انتظار ارزیابی';
+   $('signalHistoryStatus').textContent='ثبت‌های جهت‌دار: '+signals.directional_snapshots+' · ارزیابی مستقل: '+signals.evaluated_snapshots;
+   const signalItems=signals.items||[];
+   $('signalHistoryItems').innerHTML=signalItems.length?signalItems.map(x=>
+    '<div class="trade"><b>'+safe(x.symbol)+' · '+safe(x.signal)+'</b> · اطمینان '+safe(x.confidence??'—')+
+    '% · Chronos: '+safe(x.direction||'ناموجود')+
+    (x.predicted_change_pct!==null?' ('+safe(x.predicted_change_pct)+'%)':'')+
+    '<br><small class="muted">'+safe(x.observed_at)+' · '+safe(x.diagnostics?.status||'ثبت پژوهشی')+' · نتیجه: در انتظار ارزیابی مستقل</small></div>'
+   ).join(''):'هنوز اسکن پژوهشی‌ای در حافظه تاریخی ثبت نشده است.';
+
+   const perfResponse=await fetch(base()+'/api/paper/performance',{headers:{'X-Hamrah-Token':token()},cache:'no-store'});
+   const perf=await perfResponse.json();if(!perfResponse.ok)throw new Error(perf.detail||'خطای دریافت کارنامه');
+   const overall=perf.overall||{};
+   const fmt=v=>v===null||v===undefined?'—':Number(v).toLocaleString('en-US',{maximumFractionDigits:4});
+   $('paperPerformanceCount').textContent=overall.trades+' معامله بسته‌شده';
+   $('paperWinRate').textContent=overall.win_rate_pct===null?'—':fmt(overall.win_rate_pct)+'٪';
+   $('paperNetPnl').textContent=fmt(overall.net_pnl)+' VUNIT';
+   $('paperExpectancy').textContent=fmt(overall.expectancy_per_trade)+' VUNIT';
+   $('paperPerformanceStatus').textContent='برد: '+(overall.wins||0)+' · باخت: '+(overall.losses||0)+' · سربه‌سر: '+(overall.breakeven||0)+' · وضعیت نمونه: '+safe(overall.sample_status||'نامشخص');
+   const groups=Object.entries(perf.by_symbol||{});
+   $('paperPerformanceGroups').innerHTML=groups.length?groups.map(([symbol,m])=>
+    '<div class="status"><span>'+safe(symbol)+' · '+m.trades+' معامله · برد '+safe(m.win_rate_pct??'—')+'٪</span><b>'+fmt(m.net_pnl)+' VUNIT</b></div>'
+   ).join(''):'هنوز معامله آزمایشی بسته‌شده‌ای برای محاسبه وجود ندارد.';
   }catch(e){$('watcherStatus').textContent='وضعیت/حافظه در دسترس نیست: '+String(e.message||e)}
  }
  const btn=$('refreshResearchMemory');if(btn)btn.addEventListener('click',refresh);

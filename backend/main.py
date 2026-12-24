@@ -227,6 +227,15 @@ def init_db() -> None:
                 max_hold_minutes INTEGER NOT NULL DEFAULT 1440
             )""")
             columns = {row["name"] for row in con.execute("PRAGMA table_info(paper_trades)")}
+        snapshot_id_type = "BIGSERIAL PRIMARY KEY" if USE_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
+        con.execute(f"""CREATE TABLE IF NOT EXISTS research_signal_snapshots (
+            id {snapshot_id_type}, snapshot_key TEXT NOT NULL UNIQUE,
+            symbol TEXT NOT NULL, market TEXT NOT NULL, interval TEXT NOT NULL,
+            observed_at TEXT NOT NULL, signal TEXT NOT NULL, confidence DOUBLE PRECISION,
+            direction TEXT, predicted_change_pct DOUBLE PRECISION,
+            diagnostics_json TEXT NOT NULL, candidate_json TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )""")
         additions = (("take_profit", "DOUBLE PRECISION" if USE_POSTGRES else "REAL"),
                      ("auto_manage", "INTEGER NOT NULL DEFAULT 1"), ("exit_reason", "TEXT"),
                      ("strategy", "TEXT"), ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"))
@@ -612,6 +621,51 @@ def save_research_observation(payload: ResearchObservationRequest,
     return {"stored": created, "agent": payload.agent, "fingerprint": payload.fingerprint}
 
 
+@app.get("/api/research/signals")
+def research_signal_history(limit: int = 50, symbol: str | None = None,
+                            x_hamrah_token: str | None = Header(default=None)):
+    """Return immutable historical scan snapshots; outcomes remain pending until independently evaluated."""
+    authorize_dashboard(x_hamrah_token)
+    limit = max(1, min(int(limit), 100))
+    with db() as con:
+        if symbol:
+            rows = con.execute(
+                """SELECT id,symbol,market,interval,observed_at,signal,confidence,direction,
+                          predicted_change_pct,diagnostics_json,created_at
+                   FROM research_signal_snapshots WHERE symbol=? ORDER BY id DESC LIMIT ?""",
+                (symbol.upper(), limit)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                """SELECT id,symbol,market,interval,observed_at,signal,confidence,direction,
+                          predicted_change_pct,diagnostics_json,created_at
+                   FROM research_signal_snapshots ORDER BY id DESC LIMIT ?""",
+                (limit,)
+            ).fetchall()
+        totals = con.execute(
+            """SELECT COUNT(*) AS total,
+                      SUM(CASE WHEN signal IN ('long','short') THEN 1 ELSE 0 END) AS directional
+               FROM research_signal_snapshots"""
+        ).fetchone()
+    items = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["diagnostics"] = json.loads(item.pop("diagnostics_json"))
+        except Exception:
+            item["diagnostics"] = {}
+            item.pop("diagnostics_json", None)
+        item["outcome_status"] = "pending"
+        items.append(item)
+    return {
+        "items": items, "total_snapshots": int(totals["total"] or 0),
+        "directional_snapshots": int(totals["directional"] or 0),
+        "evaluated_snapshots": 0, "pending_outcomes": int(totals["total"] or 0),
+        "notice": "ثبت تاریخی تصمیم‌ها فعال است؛ دقت پیش‌بینی تا زمان اتصال داده آینده و ارزیابی مستقل محاسبه نمی‌شود.",
+        "as_of": now_iso()
+    }
+
+
 @app.get("/api/research/memory")
 def research_memory(limit: int = 30, agent: str | None = None,
                     x_hamrah_token: str | None = Header(default=None)):
@@ -847,6 +901,20 @@ def list_paper_trades(x_hamrah_token: str | None = Header(default=None)):
     with db() as con:
         rows = con.execute("SELECT * FROM paper_trades ORDER BY id DESC LIMIT 200").fetchall()
     return {"items": [dict(row) for row in rows]}
+
+
+@app.get("/api/paper/performance")
+def paper_performance(x_hamrah_token: str | None = Header(default=None)):
+    """Summarize realized paper results only; no forecast accuracy is inferred from PnL."""
+    authorize_dashboard(x_hamrah_token)
+    from research_performance import summarize_paper_performance
+    with db() as con:
+        rows = con.execute(
+            """SELECT id,market,symbol,side,pnl,created_at,closed_at,strategy,exit_reason
+               FROM paper_trades WHERE status='CLOSED' AND pnl IS NOT NULL
+               ORDER BY closed_at ASC,id ASC"""
+        ).fetchall()
+    return summarize_paper_performance([dict(row) for row in rows])
 
 
 @app.post("/api/paper/trades")
@@ -1306,6 +1374,41 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
         }
         for item in candidates if item["decision_diagnostics"]["watchlist_eligible"]
     ]
+
+    # Persist each scan decision for later, independent outcome evaluation.
+    # Snapshotting is observational only and cannot authorize a paper/live order.
+    snapshot_time = now_iso()
+    with db() as con:
+        for item in candidates:
+            symbol = str(item.get("scan_symbol") or item.get("symbol") or "UNKNOWN").upper()
+            chronos = item.get("kronos") if isinstance(item.get("kronos"), dict) else {}
+            predicted = chronos.get("predicted_change_pct")
+            signal = item.get("signal", "wait")
+            diagnostics = item.get("decision_diagnostics") or {}
+            snapshot_payload = {
+                "multi_agent": item.get("multi_agent"),
+                "multi_timeframe": item.get("multi_timeframe"),
+                "data_quality": item.get("data_quality"),
+                "kronos": chronos,
+                "decision_diagnostics": diagnostics,
+                "selection_context": {"tradable": bool(item.get("tradable"))}
+            }
+            snapshot_key = hashlib.sha256(
+                (symbol + "|" + snapshot_time).encode("utf-8")
+            ).hexdigest()
+            con.execute(
+                """INSERT INTO research_signal_snapshots
+                   (snapshot_key,symbol,market,interval,observed_at,signal,confidence,
+                    direction,predicted_change_pct,diagnostics_json,candidate_json,created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_key) DO NOTHING""",
+                (snapshot_key, symbol, str(item.get("market") or "Unknown"), "1h",
+                 snapshot_time, str(signal), item.get("confidence"),
+                 chronos.get("direction"),
+                 float(predicted) if isinstance(predicted, (int, float)) and math.isfinite(float(predicted)) else None,
+                 json.dumps(diagnostics, ensure_ascii=False, separators=(",", ":")),
+                 json.dumps(snapshot_payload, ensure_ascii=False, separators=(",", ":")),
+                 snapshot_time)
+            )
 
     eligible = [x for x in candidates if x.get("tradable") and x.get("size", 0) > 0
                 and (x.get("multi_agent") or {}).get("approved") is True]
