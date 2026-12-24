@@ -716,6 +716,9 @@ async function loadPaperWallet(){
 $('refreshWallet')?.addEventListener('click',loadPaperWallet);
 
 let strategyProposal=null;
+function escapeMonitorText(value){
+ return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
 async function monitorPaperTrades(){
  const base=apiBase(),panel=$('paperMonitorStatus');
  if(!base||document.hidden)return;
@@ -724,13 +727,25 @@ async function monitorPaperTrades(){
   const d=await r.json().catch(()=>({}));
   if(!r.ok)throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
   const closed=Array.isArray(d.closed)?d.closed:[];
-  if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="green">'+(d.checked>0?'فعال · '+d.checked+' معامله در حال پایش':'فعال · معامله بازی برای پایش نیست')+'</b>';
+  const failed=Array.isArray(d.failed)?d.failed:[];
+  const skipped=Array.isArray(d.skipped)?d.skipped:[];
+  const unhealthy=d.healthy===false||failed.length>0;
+  const status=unhealthy
+   ? 'نیازمند بررسی · '+failed.length+' خطا'
+   : skipped.length
+    ? 'هشدار · '+skipped.length+' مورد پشتیبانی‌نشده'
+    : d.checked>0?'فعال · '+d.checked+' معامله در حال پایش':'فعال · معامله بازی برای پایش نیست';
+  const details=[
+   ...failed.map(x=>'معامله '+escapeMonitorText(x.id)+' · '+escapeMonitorText(x.stage||'خطا')+': '+escapeMonitorText(x.error||'خطای نامشخص')),
+   ...skipped.map(x=>'معامله '+escapeMonitorText(x.id)+' · رد شد: '+escapeMonitorText(x.reason||'بازار پشتیبانی‌نشده'))
+  ];
+  if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="'+(unhealthy||skipped.length?'gold':'green')+'">'+escapeMonitorText(status)+'</b>'+(details.length?'<small>'+details.join(' | ')+'</small>':'');
   await loadPaperTrades();
   if(closed.length){
    $('strategyResult').textContent='خروج خودکار مجازی انجام شد: '+closed.map(x=>'معامله '+x.id+' · '+(x.reason==='stop_loss'?'حد ضرر':x.reason==='take_profit'?'هدف سود':'پایان زمان نگهداری')+' · قیمت '+fmtPrice(x.exit_price)).join(' | ');
   }
  }catch(e){
-  if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="gold">خطا در پایش: '+String(e.message||e).slice(0,100)+'</b>';
+  if(panel)panel.innerHTML='<span>مدیریت معامله باز</span><b class="gold">خطا در پایش: '+escapeMonitorText(String(e.message||e).slice(0,100))+'</b>';
  }
 }
 setInterval(monitorPaperTrades,30000);
