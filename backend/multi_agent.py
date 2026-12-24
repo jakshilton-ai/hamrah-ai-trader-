@@ -55,7 +55,12 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
         "invalid_stop_geometry" if risk_inputs_available and not stop_ok else
         "no_directional_candidate_or_position_size"
     )
-    review_ok = candidate in ("long","short") and candidate == side and directional.count(candidate) >= 4 and risk_ok
+    mtf = result.get("multi_timeframe")
+    mtf_ok = not isinstance(mtf, dict) or mtf.get("confirmed") is True
+    quality = result.get("data_quality")
+    quality_ok = not isinstance(quality, dict) or quality.get("valid") is True
+    review_ok = (candidate in ("long","short") and candidate == side
+                 and directional.count(candidate) >= 4 and risk_ok and mtf_ok and quality_ok)
     reviewer_vote = candidate if review_ok else "wait"
     votes = [
         _vote("trend",trend,"جهت EMA20/EMA50 و جایگاه قیمت نسبت به EMA20."),
