@@ -1415,14 +1415,25 @@ document.addEventListener('click', async (event) => {
  const $=id=>document.getElementById(id),mic=$('primeMicButton'),send=$('primeSendCommand'),field=$('primeVoiceCommand'),status=$('primeVoiceStatus');
  if(!mic||!send||!field||!status)return;
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let recognition=null,listening=false;
- function speak(text){
+ function getVoicesReady(){
+  return new Promise(resolve=>{
+   const synth=window.speechSynthesis;
+   let done=false;
+   const finish=()=>{if(done)return;done=true;synth.removeEventListener?.('voiceschanged',check);resolve(synth.getVoices()||[])};
+   const check=()=>{const list=synth.getVoices()||[];if(list.length)finish()};
+   synth.addEventListener?.('voiceschanged',check);
+   check();
+   setTimeout(finish,1800);
+  });
+ }
+ async function speak(text){
   if(!('speechSynthesis' in window)){status.textContent='پخش گفتار در این مرورگر پشتیبانی نمی‌شود.';return}
   const clean=String(text||'').trim();if(!clean)return;
-  const voices=window.speechSynthesis.getVoices();
-  const fa=voices.find(v=>/^fa(-|_)/i.test(v.lang));
-  if(!fa){status.textContent='صدای فارسی روی دستگاه/مرورگر پیدا نشد؛ برای جلوگیری از خواندن با لهجه اشتباه، پاسخ صوتی پخش نشد. صدای فارسی سیستم را نصب یا فعال کن.';return}
+  const voices=await getVoicesReady();
+  const fa=voices.find(v=>/^fa(?:[-_]|$)/i.test(v.lang||''))||voices.find(v=>/persian|farsi|فارسی/i.test(v.name||''));
+  if(!fa){status.textContent='مرورگر هنوز صدای فارسیِ قابل استفاده ندارد. در تنظیمات زبان و گفتار سیستم، صدای فارسی را نصب کن؛ سپس مرورگر را کامل ببند و دوباره باز کن. متن پاسخ همچنان نمایش داده می‌شود.';return}
   window.speechSynthesis.cancel();
-  const utterance=new SpeechSynthesisUtterance(clean);utterance.lang='fa-IR';utterance.voice=fa;utterance.rate=.9;utterance.pitch=1.02;
+  const utterance=new SpeechSynthesisUtterance(clean);utterance.lang=fa.lang||'fa-IR';utterance.voice=fa;utterance.rate=.9;utterance.pitch=1.02;
   utterance.onerror=()=>{status.textContent='پخش صدای فارسی ناموفق بود؛ متن پاسخ همچنان در پنل موجود است.'};
   window.speechSynthesis.speak(utterance);
  }
