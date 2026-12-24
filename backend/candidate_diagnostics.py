@@ -29,7 +29,7 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
             mtf.get("reason") or "هم‌جهتی بازه‌های زمانی بالاتر تأیید نشده است.")
     risk_status = risk.get("status")
     # No directional candidate means risk is not yet evaluated, not failed.
-    if risk_status == "failed" or (risk_status is None and risk.get("passed") is not True):
+    if risk_status == "failed" or (risk_status is None and risk.get("passed") is False):
         add("risk_gate", "دروازه ریسک عبور نکرده",
             f"ریسک محاسبه‌شده: {risk.get('risk_pct', 'نامشخص')}٪؛ سقف: {risk.get('max_risk_pct', 'نامشخص')}٪؛ علت: {risk.get('reason', 'کنترل ریسک تأیید نشد')}.")
 
