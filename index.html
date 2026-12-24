@@ -534,7 +534,13 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
    <div><div class="stat-label">دارایی‌ها</div><div class="stat-value" id="realWalletAssets">—</div></div>
    <div><div class="stat-label">آخرین به‌روزرسانی</div><div class="stat-value" id="realWalletUpdated">—</div></div>
   </div>
-  <div id="realWalletDetails" class="empty">برای اتصال کیف پول Trust Wallet، شبکه و آدرس عمومی آن باید مشخص شوند. این بخش فقط موجودی روی بلاک‌چین را می‌خواند؛ هیچ کلید خصوصی یا عبارت بازیابی دریافت نمی‌کند.</div>
+  <div id="realWalletDetails" class="empty">اتصال امنِ فقط‌خواندنی: آدرس عمومی بیت‌کوین را از Trust Wallet کپی و اینجا وارد کن. هیچ امضایی لازم نیست.</div>
+  <div style="display:grid;gap:8px;margin-top:10px">
+   <label for="trustBtcAddress">آدرس عمومی BTC در Trust Wallet</label>
+   <input id="trustBtcAddress" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="90" placeholder="bc1… یا 1… یا 3…">
+   <div class="row"><button type="button" id="trustWalletConnect">اتصال فقط‌خواندنی</button><button type="button" id="trustWalletDisconnect" class="secondary">قطع اتصال</button></div>
+   <small id="trustWalletNotice" class="muted" aria-live="polite">فقط آدرس عمومی؛ عبارت بازیابی و کلید خصوصی را وارد نکن.</small>
+  </div>
   <small class="muted">اتصال فقط‌خواندنی است؛ انتقال، برداشت و معامله واقعی از طریق HAMRAH انجام نمی‌شود. موجودی واقعی از نتایج Paper Trading کاملاً جدا خواهد بود.</small>
  </div>
 </section>
@@ -1423,4 +1429,53 @@ document.addEventListener('click', async (event) => {
 })();
 </script>
 
+<script>
+(function(){
+ const input=document.getElementById('trustBtcAddress');
+ const connect=document.getElementById('trustWalletConnect');
+ const disconnect=document.getElementById('trustWalletDisconnect');
+ const notice=document.getElementById('trustWalletNotice');
+ const status=document.getElementById('realWalletStatus');
+ const balance=document.getElementById('realWalletBalance');
+ const assets=document.getElementById('realWalletAssets');
+ const updated=document.getElementById('realWalletUpdated');
+ const details=document.getElementById('realWalletDetails');
+ if(!input||!connect||!disconnect)return;
+ const validBtcAddress=(v)=>/^(1|3)[a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(v)||/^bc1[ac-hj-np-z02-9]{11,71}$/i.test(v);
+ const fmt=(s)=> (s/1e8).toFixed(8)+' BTC';
+ let activeAddress='';
+ async function loadAddress(address){
+  connect.disabled=true; notice.textContent='در حال دریافت موجودی عمومی از شبکه بیت‌کوین…';
+  status.textContent='در حال بررسی'; status.className='gold';
+  try{
+   const response=await fetch('https://mempool.space/api/address/'+encodeURIComponent(address),{headers:{'Accept':'application/json'}});
+   if(!response.ok)throw new Error('سرویس داده بلاک‌چین پاسخ نداد ('+response.status+').');
+   const data=await response.json();
+   const chain=data.chain_stats||{}, mem=data.mempool_stats||{};
+   const sats=(Number(chain.funded_txo_sum||0)-Number(chain.spent_txo_sum||0))+(Number(mem.funded_txo_sum||0)-Number(mem.spent_txo_sum||0));
+   if(!Number.isFinite(sats)||sats<0)throw new Error('پاسخ موجودی معتبر نیست.');
+   activeAddress=address;
+   balance.textContent=fmt(sats); assets.textContent='BTC';
+   updated.textContent=new Date().toLocaleString('fa-IR');
+   details.textContent='آدرس متصل: '+address.slice(0,12)+'…'+address.slice(-8)+' | موجودی شامل وضعیت تأییدشده و مم‌پول است. منبع: mempool.space';
+   status.textContent='متصل · فقط‌خواندنی'; status.className='green';
+   notice.textContent='اتصال مشاهده‌ای برقرار شد. هیچ کلید یا مجوز تراکنشی دریافت نشده است.';
+  }catch(error){
+   status.textContent='اتصال ناموفق'; status.className='gold';
+   notice.textContent='خطا: '+String(error.message||error)+' آدرس و اتصال اینترنت را بررسی کن.';
+  }finally{connect.disabled=false;}
+ }
+ connect.addEventListener('click',()=>{
+  const address=input.value.trim();
+  if(!validBtcAddress(address)){notice.textContent='آدرس بیت‌کوین معتبر وارد کن (فرمت‌های 1، 3 یا bc1).';return;}
+  loadAddress(address);
+ });
+ disconnect.addEventListener('click',()=>{
+  activeAddress=''; input.value=''; balance.textContent='—'; assets.textContent='—'; updated.textContent='—';
+  details.textContent='کیف پول قطع شد. برای اتصال دوباره، فقط آدرس عمومی BTC را وارد کن.';
+  status.textContent='هنوز متصل نشده'; status.className='gold';
+  notice.textContent='اطلاعات آدرس از این صفحه پاک شد.';
+ });
+})();
+</script>
 </body></html>
