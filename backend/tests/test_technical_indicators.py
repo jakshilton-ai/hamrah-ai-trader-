@@ -1,6 +1,6 @@
 import unittest
 
-from technical_indicators import wilder_atr, wilder_rsi
+from technical_indicators import (wilder_atr, wilder_rsi, macd_histogram, market_structure_bias)
 
 
 class WilderIndicatorTests(unittest.TestCase):
@@ -29,6 +29,24 @@ class WilderIndicatorTests(unittest.TestCase):
             wilder_atr([101.0] * 20, [99.0] * 19, [100.0] * 20, 14)
         with self.assertRaises(ValueError):
             wilder_atr([101.0] * 10, [99.0] * 10, [100.0] * 10, 14)
+
+    def test_macd_histogram_uses_consistent_series(self):
+        flat = [100.0] * 80
+        rising = [100.0 + i for i in range(80)]
+        falling = [180.0 - i for i in range(80)]
+        self.assertAlmostEqual(macd_histogram(flat), 0.0)
+        self.assertGreater(macd_histogram(rising), 0.0)
+        self.assertLess(macd_histogram(falling), 0.0)
+
+    def test_market_structure_requires_close_outside_prior_range(self):
+        closes = [100.0 + i * 0.1 for i in range(21)]
+        highs = [value + 1.0 for value in closes]
+        lows = [value - 1.0 for value in closes]
+        self.assertEqual(market_structure_bias(highs, lows, closes), "neutral")
+        closes[-1] = 110.0
+        self.assertEqual(market_structure_bias(highs, lows, closes), "bullish")
+        closes[-1] = 90.0
+        self.assertEqual(market_structure_bias(highs, lows, closes), "bearish")
 
 
 if __name__ == "__main__":
