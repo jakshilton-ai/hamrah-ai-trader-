@@ -1,7 +1,7 @@
 """Dependency-free OHLCV integrity and freshness checks."""
 from __future__ import annotations
 import math
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 INTERVAL_SECONDS = {"1m":60,"5m":300,"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400}
 
@@ -12,6 +12,30 @@ def _parse_timestamp(value):
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone(timezone.utc)
+
+
+def filter_closed_candles(candles, interval, *, now=None):
+    """Exclude the currently forming candle; preserve malformed/future rows for the quality gate."""
+    seconds = INTERVAL_SECONDS.get(interval)
+    if seconds is None:
+        return list(candles)
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    reference = reference.astimezone(timezone.utc)
+    closed = []
+    for candle in candles:
+        try:
+            stamp = _parse_timestamp(candle.get("timestamp"))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            # Do not hide malformed data: let assess_candle_quality reject it.
+            closed.append(candle)
+            continue
+        if stamp > reference or stamp + timedelta(seconds=seconds) <= reference:
+            closed.append(candle)
+        # Otherwise this candle has not completed yet and is intentionally omitted.
+    return closed
+
 
 def assess_candle_quality(candles, interval, *, now=None):
     """Fail closed on malformed OHLCV, non-monotonic time, or stale latest candle."""
