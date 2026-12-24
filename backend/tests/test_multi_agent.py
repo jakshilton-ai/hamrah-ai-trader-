@@ -8,6 +8,7 @@ class MultiAgentTests(unittest.TestCase):
                 "score":{"long":5,"short":0},
                 "multi_timeframe":{"confirmed":True,"status":"confirmed"},
                 "data_quality":{"valid":True,"score":100,"issues":[]},
+                "market_structure":{"bias":"bullish","lookback":20},
                 "indicators":{"ema20":100.5,"ema50":99.5,"rsi14":58.0,
                               "atr14":1.3,"macd_histogram":0.4,"volume_ratio":1.2}}
     def test_approved_consensus_has_eight_votes(self):
@@ -80,6 +81,14 @@ class MultiAgentTests(unittest.TestCase):
         self.assertEqual(volume_vote["decision"], "wait")
         self.assertIn("داده حجم", volume_vote["reason"])
 
+    def test_missing_structure_evidence_does_not_reuse_indicator_score(self):
+        data = self.sample()
+        data.pop("market_structure")
+        result = evaluate_agents(data, 1.0, 1.0)
+        structure_vote = next(v for v in result["votes"] if v["agent"] == "structure")
+        self.assertEqual(structure_vote["decision"], "wait")
+        self.assertIn("شکست ساختار", structure_vote["reason"])
+
     def test_missing_risk_amount_fails_when_directional_position_exists(self):
         data = self.sample()
         data["risk_amount"] = 0
@@ -91,6 +100,7 @@ class MultiAgentTests(unittest.TestCase):
         data=self.sample()
         data.update({"signal":"short","side":"short","entry_reference":99.0,
                      "stop_loss":101.0,"take_profit":95.0,
+                     "market_structure":{"bias":"bearish","lookback":20},
                      "score":{"long":0,"short":5},
                      "indicators":{"ema20":99.5,"ema50":100.5,"rsi14":42.0,
                                    "atr14":1.3,"macd_histogram":-0.4,"volume_ratio":1.2}})
