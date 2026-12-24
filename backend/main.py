@@ -34,6 +34,7 @@ from backtesting import run_ema_holdout_backtest
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
+from candidate_diagnostics import explain_candidate
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -1292,6 +1293,20 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
                 item["kronos"] = {"status": "unavailable", "message": error_text}
                 chronos_failures.append({"symbol": item["scan_symbol"], "error": error_text})
 
+    # Explain every outcome and retain near-consensus setups for observation only.
+    for item in candidates:
+        item["decision_diagnostics"] = explain_candidate(item)
+    watchlist = [
+        {
+            "symbol": item.get("scan_symbol"),
+            "market": item.get("market"),
+            "diagnostics": item["decision_diagnostics"],
+            "confidence": item.get("confidence"),
+            "signal": item.get("signal", "wait"),
+        }
+        for item in candidates if item["decision_diagnostics"]["watchlist_eligible"]
+    ]
+
     eligible = [x for x in candidates if x.get("tradable") and x.get("size", 0) > 0
                 and (x.get("multi_agent") or {}).get("approved") is True]
     ai_result = {}
@@ -1338,6 +1353,7 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
                              "reason": str(exc)[:180]}
     return {
         "as_of": now_iso(), "interval": "1h", "candidates": candidates,
+        "watchlist": watchlist,
         "best": best, "selection": selection, "agency_review": agency_review,
         "ai_status": worker, "failures": failures,
         "diagnostics": {"ollama_error": ollama_error, "chronos_failures": chronos_failures},
