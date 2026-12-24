@@ -1,6 +1,6 @@
 import unittest
 
-from technical_indicators import (wilder_atr, wilder_rsi, macd_histogram, market_structure_bias)
+from technical_indicators import (wilder_atr, wilder_rsi, macd_histogram, market_structure_bias, volume_ratio)
 
 
 class WilderIndicatorTests(unittest.TestCase):
@@ -47,6 +47,23 @@ class WilderIndicatorTests(unittest.TestCase):
         self.assertEqual(market_structure_bias(highs, lows, closes), "bullish")
         closes[-1] = 90.0
         self.assertEqual(market_structure_bias(highs, lows, closes), "bearish")
+
+    def test_volume_ratio_rejects_missing_or_sparse_baseline(self):
+        ratio, available = volume_ratio([0.0] * 21)
+        self.assertEqual(ratio, 0.0)
+        self.assertFalse(available)
+        sparse = [10.0] * 15 + [0.0] * 5 + [12.0]
+        ratio, available = volume_ratio(sparse)
+        self.assertEqual(ratio, 0.0)
+        self.assertFalse(available)
+
+    def test_volume_ratio_uses_positive_history_and_reports_zero_current_volume(self):
+        ratio, available = volume_ratio([10.0] * 20 + [0.0])
+        self.assertEqual(ratio, 0.0)
+        self.assertTrue(available)
+        ratio, available = volume_ratio([10.0] * 20 + [12.0])
+        self.assertAlmostEqual(ratio, 1.2)
+        self.assertTrue(available)
 
 
 if __name__ == "__main__":
