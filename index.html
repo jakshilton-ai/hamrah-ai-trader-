@@ -732,7 +732,7 @@ function renderQuotes(items){
  }
  const card=document.querySelector('.market[data-market="Crypto"]');
  const small=card&&card.querySelector('small');
- if(small)small.textContent='BTC / ETH · '+(cryptoReady?'داده زنده فعال':'در انتظار داده زنده');
+ if(small)small.textContent='BTC · ETH · SOL · XRP · '+(cryptoReady?'داده زنده فعال':'در انتظار داده زنده');
  quoteBox.innerHTML=crypto.map(item=>{
   const available=live(item);
   return '<div class="status"><span><b>'+esc(item.symbol)+'</b><br><small class="muted">رمزارز · '+esc(item.source||'منبع نامشخص')+'</small></span><span style="text-align:left"><b class="'+(available?'green':'gold')+'">'+(available?fmtPrice(item.price)+' '+esc(item.quote||''):'ناموجود')+'</b><br><small class="muted">'+esc(item.updated_at||'')+'</small></span></div>';
