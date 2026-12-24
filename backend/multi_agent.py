@@ -32,8 +32,6 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
     side = result.get("side") if result.get("side") in ("long", "short") else (
         result.get("signal") if result.get("signal") in ("long", "short") else None
     )
-    scores = result.get("score") or {}
-    long_score, short_score = int(scores.get("long",0)), int(scores.get("short",0))
     entry = float(result.get("entry_reference") or 0)
 
     trend = "long" if ema20 > ema50 and entry > ema20 else ("short" if ema20 < ema50 and entry < ema20 else "wait")
@@ -41,7 +39,14 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
     macd_vote = "long" if macd > 0 else ("short" if macd < 0 else "wait")
     volume_available = indicators.get("volume_available") is not False
     volume_vote = macd_vote if volume_available and volume >= 0.8 else "wait"
-    structure = "long" if long_score >= 4 and long_score > short_score else ("short" if short_score >= 4 and short_score > long_score else "wait")
+    structure_data = result.get("market_structure")
+    structure_bias = structure_data.get("bias") if isinstance(structure_data, dict) else None
+    structure = "long" if structure_bias == "bullish" else ("short" if structure_bias == "bearish" else "wait")
+    structure_reason = (
+        f"BOS{int(structure_data.get('lookback', 20))}={structure_bias}؛ شکست ساختار فقط با بسته‌شدن قیمت بیرون از دامنه قبلی ثبت می‌شود."
+        if structure_bias in ("bullish", "bearish", "neutral")
+        else "داده شکست ساختار معتبر در اختیار نیست؛ عامل ساختار رأی انتظار می‌دهد."
+    )
     volatility = side if atr > 0 and side in ("long","short") else "wait"
     volatility_reason = (
         f"ATR14={atr:.8g}؛ برای سنجش فاصله حد ضرر معتبر است."
@@ -83,7 +88,7 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
         _vote("volume",volume_vote,
               f"نسبت حجم={volume:.3f}؛ حداقل 0.8 لازم است." if volume_available
               else "داده حجم کافی برای محاسبه نسبت حجم وجود ندارد؛ این عامل رأی انتظار می‌دهد."),
-        _vote("structure",structure,f"امتیاز ساختار: long={long_score}, short={short_score}."),
+        _vote("structure",structure,structure_reason),
         _vote("volatility",volatility,volatility_reason),
         _vote("risk",candidate if risk_ok else "wait",
               f"ریسک {risk_pct:.4f}% در برابر سقف {max_risk_pct:.2f}%." if risk_pct is not None
