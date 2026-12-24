@@ -61,9 +61,11 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
     approved = multi.get("approved") is True and item.get("tradable") is True
     hard_gates_pass = quality.get("valid") is True and mtf.get("confirmed") is True and risk.get("passed") is True
     watch = not approved and hard_gates_pass and direction in ("long", "short") and top_votes >= 3
+    if not approved and item.get("reason"):
+        add("strategy_gate", "فیلتر نهایی استراتژی پیشنهاد را متوقف کرده", item.get("reason"))
     if not approved and not blockers:
         add("not_approved", "شرایط نهایی پیشنهاد تأیید نشده",
-            item.get("reason") or "شرایط لازم برای پیشنهاد پژوهشی کامل نیست.")
+            "شرایط لازم برای پیشنهاد پژوهشی کامل نیست.")
 
     vote_reasons = [
         {"agent": str(v.get("agent", "")), "decision": str(v.get("decision", "wait")),
