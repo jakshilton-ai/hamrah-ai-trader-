@@ -1,45 +1,49 @@
 # HAMRAH Local AI Worker
 
-This worker runs on the user's Windows PC. It connects to local Ollama and loads Kronos-small locally. The public Render API calls it over a private HTTPS tunnel using a long random bearer token.
+این Worker روی رایانه مالک اجرا می‌شود و سرویس محلی Ollama، پیش‌بینی پژوهشی Chronos-3 و عامل‌های پایش بازار را در اختیار API خصوصی HAMRAH قرار می‌دهد.
 
-## Hardware and model
-- Intended first model: `NeoQuasar/Kronos-small` + `NeoQuasar/Kronos-Tokenizer-base` (24.7M parameters, 512 candle context).
-- Initial device is CPU for broad compatibility; set `KRONOS_DEVICE=cuda:0` only after confirming a supported NVIDIA GPU and CUDA PyTorch install.
-- Ollama model default: `qwen2.5:3b`. This is configurable and must be pulled locally.
-- Kronos weights are downloaded from Hugging Face on first load. First run requires internet; after download, model inference can run locally/offline.
+## سخت‌افزار و مدل‌ها
+- مدل گفت‌وگوی محلی پیش‌فرض: qwen2.5:3b؛ روی رایانه‌های کم‌توان می‌توان از مدل کوچک‌تر نصب‌شده و تنظیم‌شده در فایل .env استفاده کرد.
+- موتور پیش‌بینی: amazon/chronos-3-mini با بارگذاری تنبل؛ وزن‌ها فقط هنگام اولین درخواست پیش‌بینی دانلود می‌شوند.
+- دستگاه پیش‌فرض CPU است. فعال‌کردن CUDA فقط پس از تأیید GPU و نصب سازگار مجاز است.
+- Worker برای اجرا به روشن‌بودن رایانه، اتصال شبکه و اجرای Ollama نیاز دارد. خاموشی لپ‌تاپ به معنی قطع تحلیل متصل به آن است.
 
-## Setup
-1. Install Python 3.10+ and Git for Windows.
-2. Run PowerShell: `Set-ExecutionPolicy -Scope Process Bypass; .\setup_windows.ps1`
-3. Install Ollama from https://ollama.com/download.
-4. Run `ollama pull qwen2.5:3b`.
-5. Copy `.env.example` to `.env` and set a unique long `HAMRAH_WORKER_TOKEN`.
-6. Start with `Set-ExecutionPolicy -Scope Process Bypass; .\start_windows.ps1`.
+## نصب و اجرا در ویندوز
+1. Python 3.10+ و Ollama را نصب کنید.
+2. اسکریپت worker/setup_windows.ps1 را اجرا کنید تا وابستگی‌های پروژه نصب شوند.
+3. مدل Ollama موردنظر را دریافت کنید؛ پیش‌فرض: ollama pull qwen2.5:3b.
+4. worker/.env.example را به worker/.env کپی کنید و رازهای واقعی را فقط در فایل محلی قرار دهید.
+5. اجرا: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\worker\start_windows.ps1
 
-Worker listens only on 127.0.0.1:8787. Do not expose port 8787 directly to the internet. To connect a remote Render server, configure a private HTTPS tunnel (for example Cloudflare Tunnel with access restrictions) and set Render `AI_WORKER_URL` and `AI_WORKER_TOKEN` to that tunnel and the same secret.
+Worker فقط روی 127.0.0.1:8787 گوش می‌دهد. پورت آن را مستقیماً در اینترنت منتشر یا روی روتر port-forward نکنید.
 
-## Endpoints
-- `GET /health`
-- `POST /ollama/chat`
-- `POST /kronos/forecast` with 32–512 timestamped OHLCV candles.
+## اتصال امن Cloudflare Bridge
+برای اتصال Render به Worker محلی، پل ارتباطی خروجی Cloudflare استفاده می‌شود. دو راز مستقل لازم است:
+- HAMRAH_WORKER_TOKEN: راز محلی Worker؛ برای احراز هویت درخواست‌های relay به 127.0.0.1:8787.
+- HAMRAH_BRIDGE_AUTH_TOKEN: باید با مقدار AI_WORKER_TOKEN در Render برابر باشد؛ برای احراز هویت relay و درخواست‌های ورودی Render به Cloudflare.
 
-## Safety
-The worker has no trading, wallet, exchange-order or withdrawal endpoints. Kronos output is a research forecast only. It must not bypass deterministic risk controls. Keep the token secret; never commit `.env`.
+پس از Deploy شدن Worker کلادفلر و تنظیم Secret آن، اگر هر دو مقدار در فایل .env واقعی تنظیم شده باشند، start_windows.ps1 به‌صورت خودکار relay خروجی را در پس‌زمینه اجرا می‌کند و هنگام توقف Worker آن را نیز متوقف می‌کند. اگر راز پل تنظیم نشده باشد، اجرای محلی بدون relay ادامه می‌یابد. لاگ‌های relay در پوشه موقت ویندوز ذخیره می‌شوند؛ خود رازها در لاگ نوشته نمی‌شوند.
 
+اگر relay قبلاً جداگانه اجرا شده باشد، اسکریپت از اجرای نمونه دوم جلوگیری می‌کند. وابستگی websockets==14.2 در worker/requirements.txt قرار دارد؛ در صورت نبود آن، وابستگی‌های Worker را دوباره نصب کنید.
 
-## دو عامل پایش و حافظه بلندمدت
+تا وقتی اتصال انتها‌به‌انتها از Render، Cloudflare و لپ‌تاپ با موفقیت آزمایش نشده، مقدار AI_WORKER_URL در Render را تغییر ندهید و تونل قبلی را حذف نکنید. هیچ رمز یا توکنی را در Git، Issue یا گفتگو قرار ندهید.
 
-هنگام روشن‌بودن Worker، دو عامل پس‌زمینه اجرا می‌شوند:
-- **Market Intelligence Agent** هر ۶۰ ثانیه داده کندل عمومی BTC و ETH را در بازه‌های ۱۵ دقیقه، ۱ ساعت و ۴ ساعت و طلا و EUR/USD را در بازه‌های ۱ ساعت و روزانه می‌خواند؛ تغییر قیمت، ATR نسبی، دامنه نوسان، حجم و ساختار کندل را تحلیل و در صورت اتصال Ollama خلاصه می‌کند.
-- **Public Whale & Trader Intelligence Agent** هر ۵ دقیقه RSS عمومی خبرها را برای گزارش‌های نهنگ‌ها (انتقال‌های بزرگ، ورود/خروج صرافی و جابه‌جایی کیف‌پول) و اظهارات/معاملات اعلام‌شده معامله‌گران شناخته‌شده بررسی می‌کند و با Ollama فقط موارد صریحاً گزارش‌شده را استخراج می‌کند. معامله خصوصی قابل مشاهده نیست؛ خروجی به‌عنوان گزارش عمومیِ تأییدنشده ذخیره می‌شود، مگر اینکه شواهد مستقل اضافه شود.
+## مسیرهای موجود
+- GET /health
+- POST /ollama/chat
+- POST /kronos/forecast (مسیر سازگاری قدیمی؛ موتور فعلی Chronos-3)
+- POST /market/select
 
-هر دو عامل رکوردها را از مسیر احراز هویت‌شده به API HAMRAH و جدول `market_observations` در Neon PostgreSQL می‌فرستند. داشبورد می‌تواند وضعیت و حافظه اخیر را بخواند. فهرست RSS و معامله‌گران از متغیرهای محیطی قابل تنظیم است. داده‌های نهنگ از گزارش‌های عمومی رسانه/RSS است، نه دسترسی مستقیم به کیف‌پول‌های خصوصی؛ خبر یا برچسب «نهنگ» به‌تنهایی اثبات معامله نیست.
+تمام مسیرها به Bearer token نیاز دارند. Worker هیچ endpoint معامله، کیف پول، واریز، برداشت یا سفارش صرافی ندارد و خروجی مدل‌ها صرفاً پژوهشی است.
 
-برای فعال‌سازی:
-1. `worker/.env.example` را به `.env` کپی کن و یک راز طولانی برای `HAMRAH_WORKER_TOKEN` بساز و همان مقدار را در Render به‌عنوان `AI_WORKER_TOKEN` قرار بده؛ `AI_DASHBOARD_TOKEN` باید راز جداگانه‌ای باشد. مقدار واقعی را هرگز commit نکن.
-2. `HAMRAH_API_BASE_URL` را روی نشانی واقعی Render بگذار.
-3. `HAMRAH_WATCHERS_ENABLED=true` را نگه دار و Worker را با `start_windows.ps1` اجرا کن.
-4. برای خبرهای اختصاصی، URL فیدهای RSS عمومی و معتبر را در `TRADER_ACTIVITY_RSS_URLS` وارد کن.
-5. برای اجرای پایدار، رایانه باید روشن، متصل به اینترنت و Worker فعال بماند؛ Render رایگان و مرورگر موبایل به‌تنهایی اجرای ۲۴/۷ را تضمین نمی‌کنند. برای پایداری مستقل، Worker را روی میزبان همیشه‌روشن اجرا کن.
+## عامل‌های پایش
+هنگام فعال بودن HAMRAH_WATCHERS_ENABLED=true:
+- Market Intelligence داده‌های عمومی BTC، ETH، طلا و EUR/USD را با بازه‌های زمانی پیکربندی‌شده جمع‌آوری می‌کند.
+- Public Whale & Trader Intelligence خبرها و RSS عمومی را بررسی می‌کند. این عامل به کیف پول خصوصی یا معاملات محرمانه افراد دسترسی ندارد و گزارش‌های عمومی را تا تأیید مستقل، قطعی تلقی نمی‌کند.
+- رکوردها از مسیر احراز هویت‌شده به API و پایگاه داده HAMRAH فرستاده می‌شوند.
 
-این دو عامل دسترسی به حساب خصوصی، سفارش‌های صرافی یا معاملات محرمانه افراد ندارند و هیچ معامله‌ای باز نمی‌کنند.
+## ایمنی
+- Live Trading همیشه خاموش است.
+- Worker فقط مدل استنتاج و پژوهش را ارائه می‌کند؛ اختیار بازکردن معامله ندارد.
+- شکست اتصال، نبود داده یا پاسخ نامعتبر نباید به بازشدن معامله منجر شود.
+- رایانه باید روشن و متصل بماند؛ پلن رایگان Render یا بازبودن داشبورد تضمین اجرای ۲۴/۷ نیست.
