@@ -8,6 +8,8 @@ def candidate(symbol, approved=True, tradable=True, confidence=70):
         "side": "long", "tradable": tradable, "confidence": confidence,
         "size": 0.001,
         "multi_agent": {"approved": approved, "risk_gate": {"passed": approved}},
+        "multi_timeframe": {"confirmed": True},
+        "data_quality": {"valid": True},
         "indicators": {"volume_ratio": 1.0},
     }
 
@@ -43,6 +45,16 @@ class MarketSelectorTests(unittest.TestCase):
         })
         self.assertIsNone(chosen)
         self.assertEqual(meta["mode"], "ollama_abstained")
+
+    def test_candidate_missing_hard_gate_evidence_is_not_eligible(self):
+        for gate in ("multi_timeframe", "data_quality"):
+            item = candidate("BTCUSD")
+            item.pop(gate)
+            chosen, meta = choose_ai_candidate([item], {
+                "mode": "ollama_ai", "selected_symbol": "BTCUSD"
+            })
+            self.assertIsNone(chosen, gate)
+            self.assertEqual(meta["mode"], "ollama_abstained", gate)
 
     def test_no_candidate_means_no_trade(self):
         chosen, meta = choose_ai_candidate(
