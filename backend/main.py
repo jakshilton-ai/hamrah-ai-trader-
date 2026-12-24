@@ -90,9 +90,10 @@ def _origin_allowed(request: Request) -> bool:
 async def owner_only_api(request, call_next):
     """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
     path = request.url.path
+    public_market_data_get = path == "/api/markets/klines" and request.method == "GET"
     if path.startswith("/api/") and path not in (
         "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/auth/session"
-    ) and request.method != "OPTIONS":
+    ) and not public_market_data_get and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
         supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
         cookie_session = request.cookies.get(OWNER_SESSION_COOKIE)
