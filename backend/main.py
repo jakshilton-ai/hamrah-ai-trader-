@@ -429,7 +429,8 @@ def read_owner_session(
     request: Request,
     x_hamrah_session: str | None = Header(default=None),
 ):
-    token = request.cookies.get(OWNER_SESSION_COOKIE) or x_hamrah_session
+    cookie_token = request.cookies.get(OWNER_SESSION_COOKIE)
+    token = cookie_token if _valid_owner_session(cookie_token) else x_hamrah_session
     if not _valid_owner_session(token):
         raise HTTPException(401, "Owner session is missing, expired, or revoked.")
     return {"authenticated": True, "expires_in_hours": OWNER_SESSION_HOURS}
@@ -440,7 +441,8 @@ def revoke_owner_session(
     request: Request,
     x_hamrah_session: str | None = Header(default=None),
 ):
-    token = request.cookies.get(OWNER_SESSION_COOKIE) or x_hamrah_session
+    cookie_token = request.cookies.get(OWNER_SESSION_COOKIE)
+    token = cookie_token if _valid_owner_session(cookie_token) else x_hamrah_session
     if token and not _origin_allowed(request):
         raise HTTPException(403, "Cross-site owner logout rejected.")
     if token:
