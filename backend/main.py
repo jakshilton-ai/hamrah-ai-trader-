@@ -35,7 +35,7 @@ from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
-from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias
+from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias, volume_ratio
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -1067,12 +1067,12 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     # Calculate MACD line and signal line from the same full close series.
     macd_hist = macd_histogram(closes, 12, 26, 9)
     structure_bias = market_structure_bias(highs, lows, closes, 20)
-    avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
-    # Missing volume history must never be interpreted as a healthy 1.0 ratio.
-    volume_available = avg_volume > 0
-    volume_ratio = volumes[-1] / avg_volume if volume_available else 0.0
+    # Require at least 80% non-zero coverage in the prior 20 bars; sparse
+    # provider volume must not inflate the ratio by depressing its baseline.
+    volume_ratio_value, volume_available = volume_ratio(volumes, period=20, min_coverage=0.8)
+    volume_ratio_value = max(0.0, volume_ratio_value) if volume_available else 0.0
     last = closes[-1]
-    long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio >= 0.8])
+    long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio_value >= 0.8])
     short_points = sum([ema20 < ema50, last < ema20, macd_hist < 0, 32 <= rsi <= 50, volume_ratio >= 0.8])
     side = "long" if long_points >= 4 and 50 <= rsi <= 68 and long_points > short_points else "short" if short_points >= 4 and 32 <= rsi <= 50 and short_points > long_points else None
     points = long_points if side == "long" else short_points if side == "short" else max(long_points, short_points)
@@ -1080,7 +1080,7 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
         "signal": side or "wait", "confidence": round(points * 20, 1),
         "indicators": {"ema20": round(ema20, 8), "ema50": round(ema50, 8),
             "rsi14": round(rsi, 2), "atr14": round(atr, 8),
-            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio, 3),
+            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio_value, 3),
             "volume_available": volume_available},
         "score": {"long": long_points, "short": short_points},
         "market_structure": {"bias": structure_bias, "lookback": 20},
