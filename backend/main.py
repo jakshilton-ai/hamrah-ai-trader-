@@ -1118,6 +1118,8 @@ async def analyze_strategy(
     result["paper_wallet_balance"] = round(wallet_balance, 8)
     result["data_quality"] = candles_result.get("quality", {})
     result["data_source"] = candles_result.get("source")
+    result["provider_candle_count"] = candles_result.get("provider_candle_count", candles_result.get("count"))
+    result["excluded_open_candles"] = candles_result.get("excluded_open_candles", 0)
 
     # A directional candidate must agree with every configured higher timeframe.
     if result.get("signal") in ("long", "short"):
