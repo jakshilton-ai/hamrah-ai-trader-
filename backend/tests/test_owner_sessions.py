@@ -55,6 +55,20 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         protected = await self.client.get("/api/owner/memory")
         self.assertEqual(protected.status_code, 200, protected.text)
 
+    async def test_public_market_candles_get_bypasses_owner_auth_only_for_get(self):
+        # An invalid symbol is rejected by route validation before any provider call.
+        public_get = await self.client.get(
+            "/api/markets/klines?symbol=NOT_A_MARKET&interval=1h&limit=32"
+        )
+        self.assertEqual(public_get.status_code, 422, public_get.text)
+
+        # The exception is method-specific; non-GET access remains owner-protected.
+        private_post = await self.client.post("/api/markets/klines")
+        self.assertEqual(private_post.status_code, 401, private_post.text)
+
+        private_owner_data = await self.client.get("/api/owner/memory")
+        self.assertEqual(private_owner_data.status_code, 401, private_owner_data.text)
+
     async def test_dashboard_is_served_from_api_origin(self):
         dashboard = await self.client.get("/")
         self.assertEqual(dashboard.status_code, 200)
