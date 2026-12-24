@@ -1186,7 +1186,7 @@ async def analyze_strategy(
     if not multi_agent["approved"]:
         result["tradable"] = False
         result["signal"] = "wait"
-        result["reason"] = multi_agent["reason"]
+        result["reason"] = result.get("reason") or multi_agent["reason"]
     return result
 
 
@@ -1429,7 +1429,7 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
         selection["diagnostic"] = "Ollama responded; selection validated against approved candidates."
     if not eligible:
         selection["mode"] = "no_eligible_candidate"
-        selection["summary"] = "هیچ بازاری از اجماع هشت عامل و دروازه ریسک عبور نکرد."
+        selection["summary"] = "هیچ بازاری از حداقل ۴ رأی هم‌جهت از ۶ عامل جهت‌دار (در میان ۸ متخصص) و کنترل‌های لازم عبور نکرد."
 
     # The Agency-inspired prompt specialists add a research-only review to the
     # selected, already risk-approved candidate. Their output never authorizes
