@@ -1129,7 +1129,7 @@ render();
    const mtfLine='\\nتأیید چندبازه‌ای: '+(mtf.status==='confirmed'?'تأیید شد':mtf.status==='blocked_conflict'?'رد به‌دلیل تعارض روند':mtf.status==='blocked_data_unavailable'?'مسدود؛ داده تایم‌فریم بالاتر ناقص است':mtf.status==='not_applicable'?'نیازی نیست':'بررسی نشده')+(mtfDetails?'\\nجزئیات روندها: '+mtfDetails:'')+(mtf.reason?'\\nدلیل: '+mtf.reason:'');
    const dq=d.data_quality||{};
    const volumeLine=ind.volume_available===false?' · حجم: داده کافی موجود نیست':(' · پوشش حجم: '+(dq.volume_coverage_pct??'—')+'٪');
-    const qualityLine='\\nکیفیت داده: '+(dq.score??'—')+'/100 · کندل معتبر: '+(dq.valid_count??'—')+'/'+(dq.count??'—')+' · شکاف: '+(dq.gap_count??'—')+volumeLine+' · منبع: '+(d.data_source||'—')+mtfLine;
+    const qualityLine='\\nکیفیت داده: '+(dq.score??'—')+'/100 · کندل معتبر: '+(dq.valid_count??'—')+'/'+(dq.count??'—')+' · کندل ناتمام حذف‌شده: '+(d.excluded_open_candles??0)+' · شکاف: '+(dq.gap_count??'—')+volumeLine+' · منبع: '+(d.data_source||'—')+mtfLine;
    const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+qualityLine+agentLines;
    if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
    $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
@@ -1260,8 +1260,9 @@ document.addEventListener('click', async (event) => {
     const blockHtml=blocks.length?'<ul>'+blocks.map(v=>'<li><b>'+esc(v.label||v.code)+'</b>'+(v.detail?' — '+esc(v.detail):'')+'</li>').join('')+'</ul>':'<div class="scan-watch-detail">مانع ثبت‌شده‌ای در تشخیص سرور گزارش نشده است.</div>';
     const waitHtml=waits.length?'<div class="scan-watch-detail">عوامل جهت‌دار در انتظار: '+waits.map(v=>esc(directionalNames[v.agent]||v.agent)+' ('+esc(v.reason)+')').join(' · ')+'</div>':'';
     const controlHtml=controls.length?'<div class="scan-watch-detail">کنترل‌های نظارتی: '+controls.map(v=>esc(controlNames[v.agent]||v.agent)+' ('+esc(v.reason)+')').join(' · ')+'</div>':'';
+    const candleNote=Number(x.excluded_open_candles||0)>0?'<div class="scan-watch-detail">کندل‌های در حال تشکیل حذف‌شده: '+esc(x.excluded_open_candles)+'</div>':'';
     return '<article class="scan-watch-card"><div class="scan-watch-head"><b>'+esc(x.symbol||x.scan_symbol)+'</b><span class="scan-pill '+(q.status==='approved_candidate'?'scan-good':'scan-warn')+'">'+label+'</span></div>'+
-     '<div class="scan-watch-detail">رأی صعودی '+esc(vote.long??0)+' · نزولی '+esc(vote.short??0)+' · انتظار '+esc(vote.wait??0)+' از '+esc(vote.directional_agents??6)+' عامل جهت‌دار · هم‌جهتی Chronos: '+esc(chronosLabels[q.chronos_alignment]||'نامشخص')+'</div>'+blockHtml+waitHtml+controlHtml+'</article>'}).join('');
+     '<div class="scan-watch-detail">رأی صعودی '+esc(vote.long??0)+' · نزولی '+esc(vote.short??0)+' · انتظار '+esc(vote.wait??0)+' از '+esc(vote.directional_agents??6)+' عامل جهت‌دار · هم‌جهتی Chronos: '+esc(chronosLabels[q.chronos_alignment]||'نامشخص')+'</div>'+blockHtml+waitHtml+controlHtml+candleNote+'</article>'}).join('');
   const watchItems=Array.isArray(d.watchlist)?d.watchlist:[];
   const watchHtml=watchItems.length?watchItems.map(x=>{
    const q=x.diagnostics||{},v=q.vote_counts||{};
