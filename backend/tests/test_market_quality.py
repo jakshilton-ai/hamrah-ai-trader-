@@ -56,5 +56,23 @@ class MarketQualityTests(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertEqual(result["score"],0)
 
+    def test_future_dated_latest_candle_fails_closed(self):
+        rows=self.candles()
+        now=datetime.fromisoformat(rows[-1]["timestamp"])-timedelta(minutes=5)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertFalse(result["valid"])
+        self.assertIn("latest candle timestamp is in the future",result["issues"])
+
+    def test_missing_volume_is_reported_without_falsely_marking_ohlc_invalid(self):
+        rows=self.candles()
+        for row in rows:
+            row["volume"]=0
+        now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=5)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["volume_available_count"],0)
+        self.assertEqual(result["volume_coverage_pct"],0)
+        self.assertIn("volume unavailable across all candles",result["warnings"])
+
 if __name__ == "__main__":
     unittest.main()
