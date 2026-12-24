@@ -1136,16 +1136,25 @@ async def research_backtest(
 
 @app.post("/api/paper/monitor")
 async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)):
+    """Monitor owner-approved paper trades and report per-trade failures."""
     authorize_dashboard(x_hamrah_token)
     with db() as con:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM paper_trades WHERE status='OPEN' AND auto_manage=1"
         ).fetchall()]
     if not rows:
-        return {"checked": 0, "closed": [], "message": "هیچ معامله خودمدیریتی بازی وجود ندارد."}
+        return {
+            "checked": 0, "closed": [], "failed": [], "skipped": [],
+            "healthy": True,
+            "message": "هیچ معامله خودمدیریتی بازی وجود ندارد."
+        }
+
     closed = []
+    failed = []
+    skipped = []
     async with httpx.AsyncClient(timeout=8.0) as client:
         for row in rows:
+            trade_id = row["id"]
             try:
                 symbol = row["symbol"].replace("/", "").upper()
                 if row["market"] == "Crypto" and symbol in KRAKEN_PAIRS:
@@ -1155,42 +1164,72 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
                 elif row["market"] == "Forex":
                     quote = await forex_price(client)
                 else:
+                    skipped.append({
+                        "id": trade_id, "reason": "unsupported_market_or_symbol"
+                    })
                     continue
+
                 price = float(quote["price"])
+                if not math.isfinite(price) or price <= 0:
+                    raise ValueError("Market data returned a non-positive or non-finite price.")
+
                 hit_stop = price <= row["stop_loss"] if row["side"] == "long" else price >= row["stop_loss"]
                 target = row.get("take_profit")
-                hit_target = target is not None and (price >= target if row["side"] == "long" else price <= target)
+                hit_target = target is not None and (
+                    price >= target if row["side"] == "long" else price <= target
+                )
+                age_minutes = None
                 try:
                     opened = datetime.fromisoformat(row["created_at"])
                     if opened.tzinfo is None:
                         opened = opened.replace(tzinfo=timezone.utc)
                     age_minutes = (datetime.now(timezone.utc) - opened).total_seconds() / 60
-                except Exception:
-                    age_minutes = 0
-                hit_time = age_minutes >= int(row.get("max_hold_minutes") or 1440)
-                if hit_stop or hit_target or hit_time:
-                    reason = "stop_loss" if hit_stop else "take_profit" if hit_target else "time_exit"
-                    direction = 1 if row["side"] == "long" else -1
-                    pnl = (price-row["entry"])*row["size"]*direction
-                    with db() as con:
-                        closed_at = now_iso()
-                        updated = con.execute(
-                            "UPDATE paper_trades SET status='CLOSED',exit_price=?,pnl=?,closed_at=?,exit_reason=? WHERE id=? AND status='OPEN'",
-                            (price,pnl,closed_at,reason,row["id"])
-                        )
-                        if updated.rowcount == 1:
-                            con.execute(
-                                """INSERT INTO paper_wallet_ledger
-                                   (trade_id,entry_type,amount,description,created_at)
-                                   VALUES (?,?,?,?,?) ON CONFLICT (trade_id) DO NOTHING""",
-                                (row["id"], "realized_pnl", pnl, "سود/زیان خروج خودکار آزمایشی", closed_at)
-                            )
+                except (TypeError, ValueError):
+                    failed.append({
+                        "id": trade_id, "stage": "trade_age",
+                        "error": "Invalid created_at timestamp; time-based exit was not evaluated."
+                    })
+
+                hit_time = (
+                    age_minutes is not None
+                    and age_minutes >= int(row.get("max_hold_minutes") or 1440)
+                )
+                if not (hit_stop or hit_target or hit_time):
+                    continue
+
+                reason = "stop_loss" if hit_stop else "take_profit" if hit_target else "time_exit"
+                direction = 1 if row["side"] == "long" else -1
+                pnl = (price - row["entry"]) * row["size"] * direction
+                closed_at = now_iso()
+                with db() as con:
+                    updated = con.execute(
+                        "UPDATE paper_trades SET status='CLOSED',exit_price=?,pnl=?,closed_at=?,exit_reason=? WHERE id=? AND status='OPEN'",
+                        (price, pnl, closed_at, reason, trade_id)
+                    )
                     if updated.rowcount == 1:
-                        closed.append({"id":row["id"],"reason":reason,"exit_price":price,"pnl":round(pnl,8)})
-            except Exception:
-                continue
-    return {"checked":len(rows),"closed":closed,
-            "message":"پایش قیمت انجام شد؛ این پایش فقط معاملات مجازی را مدیریت می‌کند."}
+                        con.execute(
+                            """INSERT INTO paper_wallet_ledger
+                               (trade_id,entry_type,amount,description,created_at)
+                               VALUES (?,?,?,?,?) ON CONFLICT (trade_id) DO NOTHING""",
+                            (trade_id, "realized_pnl", pnl,
+                             "سود/زیان خروج خودکار آزمایشی", closed_at)
+                        )
+                if updated.rowcount == 1:
+                    closed.append({
+                        "id": trade_id, "reason": reason,
+                        "exit_price": price, "pnl": round(pnl, 8)
+                    })
+            except Exception as exc:
+                failed.append({
+                    "id": trade_id, "stage": "market_check_or_persist",
+                    "error": f"{type(exc).__name__}: {str(exc)[:240]}"
+                })
+
+    return {
+        "checked": len(rows), "closed": closed, "failed": failed,
+        "skipped": skipped, "healthy": not failed,
+        "message": "پایش قیمت انجام شد؛ این پایش فقط معاملات مجازی را مدیریت می‌کند."
+    }
 
 
 @app.post("/api/strategy/scan")
