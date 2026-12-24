@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import patch
 
 import worker
+from fastapi import HTTPException
 
 
 class WorkerMarketSelectionSafetyTests(unittest.IsolatedAsyncioTestCase):
@@ -32,11 +33,12 @@ class WorkerMarketSelectionSafetyTests(unittest.IsolatedAsyncioTestCase):
         }
         # A fully gated candidate is eligible; use a bad token to avoid invoking Ollama.
         with patch.object(worker, "TOKEN", "test-worker-token"):
-            with self.assertRaises(Exception):
+            with self.assertRaises(HTTPException) as raised:
                 await worker.market_select(
                     worker.MarketSelectRequest(candidates=[candidate]),
                     authorization="Bearer wrong-token",
                 )
+        self.assertEqual(raised.exception.status_code, 401)
 
 
 if __name__ == "__main__":
