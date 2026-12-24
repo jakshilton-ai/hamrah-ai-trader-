@@ -6,6 +6,8 @@ class MultiAgentTests(unittest.TestCase):
         return {"signal":"long","tradable":True,"side":"long","entry_reference":101.0,
                 "stop_loss":99.0,"take_profit":105.0,"size":0.004,"risk_amount":0.008,
                 "score":{"long":5,"short":0},
+                "multi_timeframe":{"confirmed":True,"status":"confirmed"},
+                "data_quality":{"valid":True,"score":100,"issues":[]},
                 "indicators":{"ema20":100.5,"ema50":99.5,"rsi14":58.0,
                               "atr14":1.3,"macd_histogram":0.4,"volume_ratio":1.2}}
     def test_approved_consensus_has_eight_votes(self):
@@ -46,6 +48,14 @@ class MultiAgentTests(unittest.TestCase):
         result = evaluate_agents(data, 1.0, 1.0)
         self.assertFalse(result["approved"])
         self.assertEqual(result["votes"][-1]["decision"], "wait")
+
+    def test_missing_timeframe_or_quality_evidence_fails_closed(self):
+        for field in ("multi_timeframe", "data_quality"):
+            data = self.sample()
+            data.pop(field)
+            result = evaluate_agents(data, 1.0, 1.0)
+            self.assertFalse(result["approved"], field)
+            self.assertEqual(result["votes"][-1]["decision"], "wait", field)
 
     def test_incomplete_data_abstains(self):
         result=evaluate_agents({"indicators":{}},1.0,1.0)
