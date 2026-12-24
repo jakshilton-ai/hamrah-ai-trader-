@@ -20,6 +20,15 @@ class MultiAgentTests(unittest.TestCase):
         self.assertFalse(result["approved"])
         self.assertEqual(result["decision"],"wait")
         self.assertFalse(result["risk_gate"]["passed"])
+    def test_timeframe_wait_does_not_mislabel_valid_risk_as_failed(self):
+        data = self.sample()
+        data["signal"] = "wait"
+        data["tradable"] = False
+        result = evaluate_agents(data, 1.0, 1.0)
+        self.assertFalse(result["approved"])
+        self.assertTrue(result["risk_gate"]["passed"])
+        self.assertEqual(result["risk_gate"]["status"], "passed")
+
     def test_incomplete_data_abstains(self):
         result=evaluate_agents({"indicators":{}},1.0,1.0)
         self.assertFalse(result["approved"])
