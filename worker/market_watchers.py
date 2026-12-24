@@ -42,11 +42,10 @@ DEFAULT_NEWS_RSS = (
 RSS_CONFIG = os.getenv("TRADER_ACTIVITY_RSS_URLS", "").strip()
 RSS_URLS = ([x.strip() for x in RSS_CONFIG.split(",") if x.strip()]
             if RSS_CONFIG else [DEFAULT_NEWS_RSS])
-SYMBOLS = ("BTCUSD", "ETHUSD", "XAUUSD", "EURUSD")
-MARKET_NAMES = {"BTCUSD": "Crypto", "ETHUSD": "Crypto", "XAUUSD": "Gold", "EURUSD": "Forex"}
-# Crypto is watched on intraday and swing horizons; gold/forex use supported 1h/1d feeds.
-TIMEFRAMES = {"BTCUSD": ("15m", "1h", "4h"), "ETHUSD": ("15m", "1h", "4h"),
-              "XAUUSD": ("1h", "1d"), "EURUSD": ("1h", "1d")}
+# Lightweight live monitoring stays on BTC/ETH; other market implementations remain archived in-repo.
+SYMBOLS = ("BTCUSD", "ETHUSD")
+MARKET_NAMES = {"BTCUSD": "Crypto", "ETHUSD": "Crypto"}
+TIMEFRAMES = {"BTCUSD": ("15m", "1h", "4h"), "ETHUSD": ("15m", "1h", "4h")}
 WHALE_KEYWORDS = ("whale", "large transfer", "large transaction", "wallet movement",
                   "exchange inflow", "exchange outflow", "accumulation", "distribution",
                   "on-chain", "onchain", "million bitcoin", "million ethereum")
