@@ -124,6 +124,8 @@ async def health(authorization: str | None = Header(default=None)):
         "ollama_models": ollama_models,
         "forecast_engine": "chronos3",
         "forecast_status": "loaded" if _forecast_pipeline is not None else ("error" if _model_error else "not_loaded"),
+        "forecast_loaded": _forecast_pipeline is not None,
+        "forecast_load_mode": "on_demand",
         "forecast_model": CHRONOS_MODEL,
         "forecast_device": CHRONOS_DEVICE,
         "forecast_error": _model_error,

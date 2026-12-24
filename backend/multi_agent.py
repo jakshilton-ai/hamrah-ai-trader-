@@ -24,7 +24,10 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
     ema20, ema50 = float(indicators["ema20"]), float(indicators["ema50"])
     rsi, atr = float(indicators["rsi14"]), float(indicators["atr14"])
     macd, volume = float(indicators["macd_histogram"]), float(indicators["volume_ratio"])
-    side = result.get("side") if result.get("signal") in ("long","short") else None
+    # Preserve the technical side when the timeframe gate has changed signal to wait.
+    side = result.get("side") if result.get("side") in ("long", "short") else (
+        result.get("signal") if result.get("signal") in ("long", "short") else None
+    )
     scores = result.get("score") or {}
     long_score, short_score = int(scores.get("long",0)), int(scores.get("short",0))
     entry = float(result.get("entry_reference") or 0)
@@ -42,9 +45,17 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
     stop, target = float(result.get("stop_loss") or 0), float(result.get("take_profit") or 0)
     size, risk_amount = float(result.get("size") or 0), float(result.get("risk_amount") or 0)
     risk_pct = risk_amount / balance * 100 if balance > 0 else math.inf
-    stop_ok = (candidate == "long" and 0 < stop < entry < target) or (candidate == "short" and 0 < target < entry < stop)
-    risk_ok = candidate in ("long","short") and side == candidate and entry > 0 and size > 0 and risk_amount > 0 and risk_pct <= max_risk_pct + 1e-8 and stop_ok
-    review_ok = candidate in ("long","short") and directional.count(candidate) >= 4 and risk_ok
+    stop_ok = (side == "long" and 0 < stop < entry < target) or (side == "short" and 0 < target < entry < stop)
+    risk_inputs_available = side in ("long", "short") and entry > 0 and size > 0 and risk_amount > 0
+    risk_ok = risk_inputs_available and risk_pct <= max_risk_pct + 1e-8 and stop_ok
+    risk_status = "passed" if risk_ok else ("failed" if risk_inputs_available else "not_evaluated")
+    risk_reason = (
+        "risk_within_limit" if risk_ok else
+        "risk_limit_exceeded" if risk_inputs_available and risk_pct > max_risk_pct + 1e-8 else
+        "invalid_stop_geometry" if risk_inputs_available and not stop_ok else
+        "no_directional_candidate_or_position_size"
+    )
+    review_ok = candidate in ("long","short") and candidate == side and directional.count(candidate) >= 4 and risk_ok
     reviewer_vote = candidate if review_ok else "wait"
     votes = [
         _vote("trend",trend,"جهت EMA20/EMA50 و جایگاه قیمت نسبت به EMA20."),
@@ -61,6 +72,7 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
             "mode":"deterministic_specialists","decision":candidate if approved else "wait",
             "approved":approved,"votes":votes,
             "consensus":{"long":long_votes,"short":short_votes,"required":4},
-            "risk_gate":{"passed":risk_ok,"risk_pct":round(risk_pct,6),"max_risk_pct":max_risk_pct},
+            "risk_gate":{"passed":risk_ok,"status":risk_status,"reason":risk_reason,
+                         "risk_pct":round(risk_pct,6),"max_risk_pct":max_risk_pct},
             "reason":"اجماع عوامل و دروازه ریسک تأیید کردند." if approved else "اجماع کافی یا تأیید دروازه ریسک وجود ندارد؛ ورود پیشنهاد نمی‌شود.",
             "notice":"این عوامل متخصص قاعده‌محورند، نه هشت مدل زبانی مستقل؛ خروجی صرفاً پژوهشی است."}

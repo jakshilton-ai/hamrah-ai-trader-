@@ -48,6 +48,21 @@ class CandidateDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["status"], "blocked")
         self.assertIn("data_quality", [x["code"] for x in result["blockers"]])
 
+    def test_unassessed_risk_is_not_reported_as_a_risk_failure(self):
+        item = sample()
+        item["multi_agent"]["risk_gate"] = {
+            "passed": False, "status": "not_evaluated",
+            "reason": "no_directional_candidate_or_position_size",
+            "risk_pct": 0.0, "max_risk_pct": 1.0,
+        }
+        result = explain_candidate(item)
+        self.assertNotIn("risk_gate", [x["code"] for x in result["blockers"]])
+
+    def test_vote_counts_explain_six_directional_of_eight_specialists(self):
+        result = explain_candidate(sample())
+        self.assertEqual(result["vote_counts"]["directional_agents"], 6)
+        self.assertEqual(result["vote_counts"]["total_agents"], 8)
+
     def test_chronos_conflict_is_reported_but_not_trade_authority(self):
         item = sample()
         item["kronos"]["direction"] = "down"

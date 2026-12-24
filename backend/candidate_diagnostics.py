@@ -27,9 +27,11 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
     if mtf.get("confirmed") is not True:
         add("multi_timeframe", "تأیید چندبازه‌ای وجود ندارد",
             mtf.get("reason") or "هم‌جهتی بازه‌های زمانی بالاتر تأیید نشده است.")
-    if risk.get("passed") is not True:
+    risk_status = risk.get("status")
+    # No directional candidate means risk is not yet evaluated, not failed.
+    if risk_status == "failed" or (risk_status is None and risk.get("passed") is False):
         add("risk_gate", "دروازه ریسک عبور نکرده",
-            f"ریسک محاسبه‌شده: {risk.get('risk_pct', 'نامشخص')}٪؛ سقف: {risk.get('max_risk_pct', 'نامشخص')}٪.")
+            f"ریسک محاسبه‌شده: {risk.get('risk_pct', 'نامشخص')}٪؛ سقف: {risk.get('max_risk_pct', 'نامشخص')}٪؛ علت: {risk.get('reason', 'کنترل ریسک تأیید نشد')}.")
 
     directional = [v for v in votes if isinstance(v, dict) and v.get("agent") in
                    ("trend", "momentum", "macd", "volume", "structure", "volatility")]
@@ -40,7 +42,7 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
     top_votes = max(long_votes, short_votes)
     if top_votes < 4:
         add("consensus", "اجماع تحلیلی کافی نیست",
-            f"رأی صعودی: {long_votes}، نزولی: {short_votes}، انتظار: {wait_votes}؛ حداقل ۴ رأی هم‌جهت از ۶ عامل لازم است.")
+            f"رأی صعودی: {long_votes}، نزولی: {short_votes}، انتظار: {wait_votes}؛ حداقل ۴ رأی هم‌جهت از ۶ عامل جهت‌دار لازم است (۸ متخصص در کل؛ ریسک و بازبین رأی جهت‌دار نیستند).")
 
     side = item.get("signal") if item.get("signal") in ("long", "short") else item.get("side")
     if side in ("long", "short") and direction in ("long", "short") and side != direction:
@@ -61,7 +63,7 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
     approved = multi.get("approved") is True and item.get("tradable") is True
     hard_gates_pass = quality.get("valid") is True and mtf.get("confirmed") is True and risk.get("passed") is True
     watch = not approved and hard_gates_pass and direction in ("long", "short") and top_votes >= 3
-    if not approved and item.get("reason"):
+    if not approved and item.get("reason") and mtf.get("confirmed") is not False:
         add("strategy_gate", "فیلتر نهایی استراتژی پیشنهاد را متوقف کرده", item.get("reason"))
     if not approved and not blockers:
         add("not_approved", "شرایط نهایی پیشنهاد تأیید نشده",
@@ -79,7 +81,10 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
         "status": "approved_candidate" if approved else ("watchlist" if watch else "blocked"),
         "watchlist_eligible": bool(watch),
         "dominant_direction": direction,
-        "vote_counts": {"long": long_votes, "short": short_votes, "wait": wait_votes, "required": 4},
+        "vote_counts": {"long": long_votes, "short": short_votes, "wait": wait_votes,
+                        "directional_agents": len(directional),
+                        "total_agents": int(multi.get("agent_count") or len(votes)),
+                        "required": 4},
         "chronos_alignment": chronos_alignment,
         "blockers": blockers[:8],
         "waiting_agents": vote_reasons,
