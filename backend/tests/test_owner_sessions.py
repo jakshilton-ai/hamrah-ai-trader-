@@ -65,6 +65,7 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         token = login.json()["session_token"]
         # Simulate a browser that does not send the cross-site cookie.
         self.client.cookies.clear()
+        self.client.cookies.set(api.OWNER_SESSION_COOKIE, "stale-invalid-cookie", domain="api.example", path="/")
         headers = {"X-Hamrah-Session": token}
         status = await self.client.get("/api/auth/session", headers=headers)
         self.assertEqual(status.status_code, 200, status.text)
