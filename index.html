@@ -408,7 +408,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <main class="workspace-main">
 <section class="hero">
  <h2>مرکز فرماندهی هوش مصنوعی</h2>
- <p>پایش سه بازار، ثبت معاملات مجازی و ارزیابی استراتژی‌ها؛ بدون نیاز به سرمایه واقعی.</p>
+ <p>پایش بازار رمزارزها، تحلیل چندبازه‌ای و معاملات مجازی؛ بدون نیاز به سرمایه واقعی.</p>
  <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
 
@@ -456,7 +456,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
 <section class="card" id="chartPanel" style="margin-top:12px">
  <div class="row"><strong>نمودار کندل زنده</strong><span id="chartState" class="gold">آماده دریافت داده</span></div>
  <div class="row">
-  <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="XAUUSD">XAU/USD · طلا</option><option value="EURUSD">EUR/USD · فارکس</option></select></div>
+  <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
   <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="1s" selected>۱ ثانیه · زنده</option><option value="5s">۵ ثانیه</option><option value="15s">۱۵ ثانیه</option><option value="30s">۳۰ ثانیه</option><option value="1m">۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
  </div>
  <button id="loadChart" class="secondary">دریافت / به‌روزرسانی نمودار</button>
@@ -469,10 +469,8 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <div class="row"><strong>مرکز چندنموداری بازارها</strong><span id="multiMarketState" class="green">آماده پایش</span></div>
  <div class="muted" style="font-size:11px;margin:5px 0 12px">قیمت‌ها هر ۱۵ ثانیه و نمودارهای کریپتو هر ۳۰ ثانیه و فلزات/فارکس هر ۶۰ ثانیه تازه‌سازی می‌شوند؛ محدودیت منبع داده رعایت می‌شود.</div>
  <div id="multiMarketQuotes" class="markets"></div>
- <h4 class="section-title">ارزهای دیجیتال</h4><div id="cryptoCharts" class="multi-chart-grid"></div>
- <h4 class="section-title">فلزات گران‌بها</h4><div id="metalCharts" class="multi-chart-grid"></div>
- <h4 class="section-title">جفت‌ارزهای فارکس</h4><div id="forexCharts" class="multi-chart-grid"></div>
- <small class="muted">منابع: Kraken برای کریپتو، Gold-API برای قیمت فلزات، Yahoo Finance برای کندل فلزات و فارکس، ExchangeRate-API برای نرخ‌های مرجع فارکس. این داده‌ها برای پژوهش‌اند و ممکن است تأخیر داشته باشند.</small>
+ <h4 class="section-title">نمودارهای رمزارز</h4><div id="cryptoCharts" class="multi-chart-grid"></div>
+ <small class="muted">منبع داده قیمت و کندل: Kraken. بازارهای طلا، فلزات و فارکس فعلاً غیرفعال‌اند و کد آن‌ها در مخزن نگهداری می‌شود.</small>
 </section>
 <style id="researchScanStyles">
 #scanMarketsResultTop{margin-top:14px;direction:rtl;text-align:right;color:var(--text,#eaf2f8)}
@@ -635,7 +633,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
   <strong>آزمایشگاه بک‌تست تاریخی HAMRAH</strong>
   <p class="muted" style="font-size:11px">ارزیابی EMA با جداسازی زمانی ۷۰٪ داده گرم‌کننده و ۳۰٪ داده خارج از نمونه؛ معاملات و معیارها فقط روی بخش پایانی و با هزینه کارمزد و لغزش محاسبه می‌شوند. این بخش فقط پژوهشی است و هیچ معامله‌ای ثبت نمی‌کند.</p>
   <div class="row">
-   <div><label for="backtestSymbol">بازار</label><select id="backtestSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="XAUUSD">XAU/USD</option><option value="EURUSD">EUR/USD</option></select></div>
+   <div><label for="backtestSymbol">بازار</label><select id="backtestSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="SOLUSD">SOL/USD</option><option value="XRPUSD">XRP/USD</option><option value="DOGEUSD">DOGE/USD</option><option value="LTCUSD">LTC/USD</option></select></div>
    <div><label for="backtestInterval">بازه زمانی</label><select id="backtestInterval"><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
   </div>
   <div class="row">
@@ -653,7 +651,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  </div>
  <div class="card" style="margin-bottom:14px;border-color:#69a9ff">
   <strong>انتخاب هوشمند بازار و معاملات خودکار آزمایشی</strong>
-  <p class="muted" style="font-size:11px">هر چرخه BTC، ETH، طلا و EUR/USD را بررسی می‌کند؛ در صورت اتصال Ollama، هوش مصنوعی فقط از میان فرصت‌های تأییدشده توسط هشت عامل و موتور ریسک بهترین گزینه را انتخاب می‌کند. Chronos-3 در صورت اتصال، پیش‌بینی احتمالی قیمت بسته‌شدن را به‌عنوان دادهٔ کمکی ارائه می‌کند. فقط یک معامله مجازی باز می‌شود.</p>
+  <p class="muted" style="font-size:11px">هر چرخه BTC و ETH را بررسی می‌کند؛ در صورت اتصال Ollama، هوش مصنوعی فقط از میان فرصت‌های تأییدشده توسط هشت عامل و موتور ریسک بهترین گزینه را انتخاب می‌کند. Chronos-3 در صورت اتصال، پیش‌بینی احتمالی قیمت بسته‌شدن را به‌عنوان دادهٔ کمکی ارائه می‌کند. فقط یک معامله مجازی باز می‌شود.</p>
   <div class="row">
    <button id="startAutoPaper">شروع انتخاب و معامله خودکار</button>
    <button id="stopAutoPaper" class="secondary" disabled>توقف خودکار</button>
@@ -662,12 +660,12 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
   <div id="paperMonitorStatus" class="status"><span>مدیریت معامله باز</span><b class="gold">در انتظار بررسی سرور…</b></div>
   <div id="autoPaperRanking" class="muted" style="font-size:11px"></div>
   <small class="muted">اسکن و ورود خودکار هر ۶۰ ثانیه فقط هنگام فعال‌بودن حالت خودکار انجام می‌شود. مدیریت معاملات مجازی باز، مستقل از دکمه شروع/توقف، هر ۳۰ ثانیه تا وقتی این صفحه باز و قابل‌اجراست ادامه دارد. با بستن صفحه یا تعلیق مرورگر، پایش مرورگری متوقف می‌شود. سود تضمین‌شده نیست.</small>
-  <div class="row" style="margin-top:10px"><button id="scanMarketsOnly" class="secondary">اجرای یک‌باره اسکن پژوهشی چهار بازار</button></div>
+  <div class="row" style="margin-top:10px"><button id="scanMarketsOnly" class="secondary">اجرای یک‌باره اسکن پژوهشی BTC و ETH</button></div>
   <div id="scanMarketsResult" class="empty">اسکن یک‌باره، فقط تحلیل می‌کند و چرخه معامله خودکار را فعال نمی‌کند.</div>
  </div>
  <strong>ثبت معامله آزمایشی</strong>
  <p class="muted" style="font-size:11px">برای تمرین ثبت و ارزیابی استراتژی است؛ سفارش واقعی ارسال نمی‌شود.</p>
- <label>بازار</label><select id="tradeMarket" disabled><option value="Crypto">Crypto</option><option value="Gold">Gold</option><option value="Forex">Forex</option></select>
+ <label>بازار</label><select id="tradeMarket" disabled><option value="Crypto">Crypto</option></select>
  <label>نماد انتخاب‌شده توسط موتور تحلیل</label><input id="symbol" value="BTC/USD" maxlength="20" readonly>
  <div class="row"><div><label>قیمت ورود پیشنهادی (خودکار)</label><input id="entry" type="number" readonly placeholder="پس از تحلیل بازار تکمیل می‌شود"></div><div><label>حد ضرر پیشنهادی (خودکار)</label><input id="stopLoss" type="number" readonly placeholder="بر اساس نوسان بازار"></div></div>
  <div class="row"><div><label>هدف سود و خروج خودکار (خودکار)</label><input id="takeProfit" type="number" readonly placeholder="پس از تحلیل بازار تکمیل می‌شود"></div><div><label>اندازه موقعیت پیشنهادی (خودکار)</label><input id="size" type="number" readonly placeholder="با سقف ریسک ۱٪"></div></div>
@@ -1024,17 +1022,15 @@ drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
 (function(){
  const $=id=>document.getElementById(id);
  const groups={
-  crypto:[['BTCUSD','BTC/USD'],['ETHUSD','ETH/USD'],['SOLUSD','SOL/USD'],['XRPUSD','XRP/USD'],['DOGEUSD','DOGE/USD'],['LTCUSD','LTC/USD']],
-  metals:[['XAUUSD','طلا · XAU/USD'],['XAGUSD','نقره · XAG/USD']],
-  forex:[['EURUSD','EUR/USD'],['GBPUSD','GBP/USD'],['USDJPY','USD/JPY'],['AUDUSD','AUD/USD']]
+  crypto:[['BTCUSD','BTC/USD'],['ETHUSD','ETH/USD'],['SOLUSD','SOL/USD'],['XRPUSD','XRP/USD'],['DOGEUSD','DOGE/USD'],['LTCUSD','LTC/USD']]
  };
- const intervals={crypto:['1m','5m','15m','1h','4h'],other:['1h','1d']};
+ const intervals={crypto:['1m','5m','15m','1h','4h']};
  const labels={'1m':'۱ دقیقه','5m':'۵ دقیقه','15m':'۱۵ دقیقه','1h':'۱ ساعت','4h':'۴ ساعت','1d':'روزانه'};
  const all=Object.entries(groups).flatMap(([g,items])=>items.map(([s,n])=>({group:g,symbol:s,name:n})));
  const safeId=s=>'mm_'+s;
  all.forEach(item=>{
-  const host=$(item.group==='crypto'?'cryptoCharts':item.group==='metals'?'metalCharts':'forexCharts');
-  const opts=(item.group==='crypto'?intervals.crypto:intervals.other).map(v=>'<option value="'+v+'" '+(v===(item.group==='crypto'?'1m':'1h')?'selected':'')+'>'+labels[v]+'</option>').join('');
+  const host=$('cryptoCharts');
+  const opts=intervals.crypto.map(v=>'<option value="'+v+'" '+(v==='1m'?'selected':'')+'>'+labels[v]+'</option>').join('');
   const card=document.createElement('div');card.className='multi-chart-card';card.id=safeId(item.symbol)+'_card';
   card.innerHTML='<div class="multi-chart-head"><b>'+item.name+'</b><select aria-label="بازه زمانی">'+opts+'</select></div><div class="multi-chart-price" id="'+safeId(item.symbol)+'_price">در انتظار قیمت…</div><canvas id="'+safeId(item.symbol)+'_canvas" height="160"></canvas><div class="multi-chart-meta" id="'+safeId(item.symbol)+'_meta">در انتظار کندل…</div>';
   host.appendChild(card);
@@ -1088,7 +1084,7 @@ render();
  window.hamrahSetProposal=function(d){
   if(!d||!d.tradable)return false;
   proposal=d;
-  $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';
+  $('tradeMarket').value='Crypto';
   $('symbol').value=d.symbol;
   $('entry').value=d.entry_reference;
   $('stopLoss').value=d.stop_loss;
@@ -1132,7 +1128,7 @@ render();
     const qualityLine='\\nکیفیت داده: '+(dq.score??'—')+'/100 · کندل معتبر: '+(dq.valid_count??'—')+'/'+(dq.count??'—')+' · کندل ناتمام حذف‌شده: '+(d.excluded_open_candles??0)+' · شکاف: '+(dq.gap_count??'—')+volumeLine+' · منبع: '+(d.data_source||'—')+mtfLine;
    const lines='نماد: '+(d.symbol||'BTC/USD')+' · قیمت مرجع: '+d.entry_reference+'\\nسیگنال: '+(d.signal||'نامشخص')+' · اطمینان: '+(d.confidence??'—')+'٪\\nEMA20: '+(ind.ema20??'—')+' · EMA50: '+(ind.ema50??'—')+' · RSI: '+(ind.rsi14??'—')+qualityLine+agentLines;
    if(!d.tradable){result.textContent=lines+'\\nفعلاً شرایط ورود معتبر نیست؛ برای جلوگیری از ورود بی‌دلیل، معامله ثبت نشد. '+(d.reason||'');return;}
-   $('tradeMarket').value=(['XAUUSD','XAU/USD'].includes(d.symbol))?'Gold':(['EURUSD','EUR/USD'].includes(d.symbol))?'Forex':'Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
+   $('tradeMarket').value='Crypto';$('symbol').value=d.symbol;$('entry').value=d.entry_reference;$('stopLoss').value=d.stop_loss;$('takeProfit').value=d.take_profit;$('size').value=d.size;$('side').value=d.side;
    result.textContent=lines+'\\nحد ضرر: '+d.stop_loss+' · هدف سود: '+d.take_profit+' · حجم: '+d.size+' · ریسک برآوردی: '+(d.risk_amount??'-')+'\\nاکنون دکمه تأیید و ثبت معامله مجازی را بزن.';
    approve.classList.remove('hidden');approve.disabled=false;
   }catch(e){result.textContent='تحلیل انجام نشد: '+errText(e)+'\\nنشانی سرور: '+api();}
