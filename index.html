@@ -369,7 +369,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
 </div>
 <h3 class="section-title">بازار فعال</h3>
 <div class="markets">
- <div class="card market active" data-market="Crypto"><div class="symbol">₿</div><strong>بازار رمزارزها</strong><small>BTC / ETH · تنها بازار فعال</small></div>
+ <div class="card market active" data-market="Crypto"><div class="symbol">₿</div><strong>بازار رمزارزها</strong><small>BTC · ETH · SOL · XRP · چهار بازار منتخب</small></div>
 </div>
 <section class="card" id="livePanel" style="margin-top:12px">
  <div class="row"><strong>اتصال به داده زنده بازار</strong><span id="apiState" class="gold">سرور هنوز تنظیم نشده</span></div>
@@ -382,7 +382,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
 <section class="card" id="chartPanel" style="margin-top:12px">
  <div class="row"><strong>نمودار کندل زنده</strong><span id="chartState" class="gold">آماده دریافت داده</span></div>
  <div class="row">
-  <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
+  <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="SOLUSD">SOL/USD</option><option value="XRPUSD">XRP/USD</option></select></div>
   <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="1m" selected>۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="30m">۳۰ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
  </div>
  <button id="loadChart" class="secondary">دریافت / به‌روزرسانی نمودار</button>
@@ -546,7 +546,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
   <strong>تحلیل هوشمند و پیشنهاد ورود</strong>
   <p class="muted" style="font-size:11px">موتور پژوهشی HAMRAH با EMA، RSI، MACD، ATR و حجم تحلیل می‌کند؛ سپس ۸ عامل تخصصی قاعده‌محور رأی می‌دهند و دروازه ریسک می‌تواند سیگنال را رد کند. فقط معامله مجازی انجام می‌شود.</p>
   <div class="row">
-   <div><label for="strategySymbol">نماد تحلیل</label><select id="strategySymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
+   <div><label for="strategySymbol">نماد تحلیل</label><select id="strategySymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="SOLUSD">SOL/USD</option><option value="XRPUSD">XRP/USD</option></select></div>
    <div><label for="strategyInterval">بازه تحلیل</label><select id="strategyInterval"><option value="15m">۱۵ دقیقه</option><option value="1h" selected>۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
   </div>
   <button id="analyzeStrategy">تحلیل بازار و ساخت پیشنهاد</button>
@@ -557,7 +557,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
   <strong>آزمایشگاه بک‌تست تاریخی HAMRAH</strong>
   <p class="muted" style="font-size:11px">ارزیابی EMA با جداسازی زمانی ۷۰٪ داده گرم‌کننده و ۳۰٪ داده خارج از نمونه؛ معاملات و معیارها فقط روی بخش پایانی و با هزینه کارمزد و لغزش محاسبه می‌شوند. این بخش فقط پژوهشی است و هیچ معامله‌ای ثبت نمی‌کند.</p>
   <div class="row">
-   <div><label for="backtestSymbol">بازار</label><select id="backtestSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="SOLUSD">SOL/USD</option><option value="XRPUSD">XRP/USD</option><option value="DOGEUSD">DOGE/USD</option><option value="LTCUSD">LTC/USD</option></select></div>
+   <div><label for="backtestSymbol">بازار</label><select id="backtestSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="SOLUSD">SOL/USD</option><option value="XRPUSD">XRP/USD</option></select></div>
    <div><label for="backtestInterval">بازه زمانی</label><select id="backtestInterval"><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
   </div>
   <div class="row">
@@ -732,7 +732,7 @@ function renderQuotes(items){
  }
  const card=document.querySelector('.market[data-market="Crypto"]');
  const small=card&&card.querySelector('small');
- if(small)small.textContent='BTC / ETH · '+(cryptoReady?'داده زنده فعال':'در انتظار داده زنده');
+ if(small)small.textContent='BTC · ETH · SOL · XRP · '+(cryptoReady?'داده زنده فعال':'در انتظار داده زنده');
  quoteBox.innerHTML=crypto.map(item=>{
   const available=live(item);
   return '<div class="status"><span><b>'+esc(item.symbol)+'</b><br><small class="muted">رمزارز · '+esc(item.source||'منبع نامشخص')+'</small></span><span style="text-align:left"><b class="'+(available?'green':'gold')+'">'+(available?fmtPrice(item.price)+' '+esc(item.quote||''):'ناموجود')+'</b><br><small class="muted">'+esc(item.updated_at||'')+'</small></span></div>';
@@ -938,7 +938,7 @@ drawCandles=function(c){window.__hamrahCandles=c;originalDrawCandles(c)};
 (function(){
  const $=id=>document.getElementById(id);
  const groups={
-  crypto:[['BTCUSD','BTC/USD'],['ETHUSD','ETH/USD'],['SOLUSD','SOL/USD'],['XRPUSD','XRP/USD'],['DOGEUSD','DOGE/USD'],['LTCUSD','LTC/USD']]
+  crypto:[['BTCUSD','BTC/USD'],['ETHUSD','ETH/USD'],['SOLUSD','SOL/USD'],['XRPUSD','XRP/USD']]
  };
  const intervals={crypto:['1m','5m','15m','1h','4h']};
  const labels={'1m':'۱ دقیقه','5m':'۵ دقیقه','15m':'۱۵ دقیقه','1h':'۱ ساعت','4h':'۴ ساعت','1d':'روزانه'};

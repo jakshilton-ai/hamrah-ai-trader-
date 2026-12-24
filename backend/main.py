@@ -294,6 +294,8 @@ async def get_json(client: httpx.AsyncClient, url: str) -> dict:
 
 
 KRAKEN_PAIRS = {"BTCUSD": "XBTUSD", "ETHUSD": "ETHUSD", "SOLUSD": "SOLUSD", "XRPUSD": "XRPUSD", "DOGEUSD": "DOGEUSD", "LTCUSD": "LTCUSD"}
+# DOGE/LTC remain archived in the provider map; this focused release exposes only four liquid swing-trading markets.
+ACTIVE_CRYPTO_PAIRS = {symbol: KRAKEN_PAIRS[symbol] for symbol in ("BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD")}
 
 async def crypto_price(client: httpx.AsyncClient, symbol: str) -> dict:
     pair = KRAKEN_PAIRS[symbol]
@@ -359,8 +361,8 @@ class RiskRequest(APIInputModel):
 class PaperTradeRequest(RiskRequest):
     # Non-crypto markets remain in the repository but are disabled in this release.
     market: Literal["Crypto"]
-    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD",
-                    "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD", "LTC/USD"]
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD",
+                    "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD"]
     side: Literal["long", "short"]
     take_profit: float | None = Field(default=None, gt=0)
     auto_manage: bool = True
@@ -374,13 +376,13 @@ class CloseTradeRequest(APIInputModel):
 
 
 class StrategyRequest(APIInputModel):
-    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"] = "BTCUSD"
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
     interval: Literal["15m", "1h", "4h", "1d"] = "1h"
     balance: float = Field(default=1, gt=0)
     max_risk_pct: float = Field(default=MAX_RISK_PCT, gt=0, le=MAX_RISK_PCT)
 
 class BacktestRequest(APIInputModel):
-    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"] = "BTCUSD"
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
     interval: Literal["1h", "4h", "1d"] = "1h"
     fast_ema: int = Field(default=20, ge=5, le=50)
     slow_ema: int = Field(default=50, ge=20, le=200)
@@ -494,7 +496,7 @@ def dashboard_manifest():
 def health():
     return {"status": "ok", "version": APP_VERSION, "timestamp": now_iso(),
             "live_trading": False, "market_mode": "crypto_only",
-            "active_markets": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"],
+            "active_markets": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"],
             "disabled_archived_markets": ["Gold", "Forex", "Metals"],
             "database": "postgresql" if USE_POSTGRES else "sqlite"}
 
@@ -712,7 +714,7 @@ async def markets():
         jobs = [
             market_item(client, "Crypto", label, lambda c, sym=sym: crypto_price(c, sym))
             for sym, label in (("BTCUSD","BTC/USD"),("ETHUSD","ETH/USD"),("SOLUSD","SOL/USD"),
-                               ("XRPUSD","XRP/USD"),("DOGEUSD","DOGE/USD"),("LTCUSD","LTC/USD"))
+                               ("XRPUSD","XRP/USD"))
         ]
         items = await asyncio.gather(*jobs)
     return {"items": items, "as_of": now_iso(),
@@ -722,7 +724,7 @@ async def markets():
 @app.get("/api/markets/klines")
 async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int = 128):
     # Hard runtime gate: only Kraken crypto symbols are available to any caller.
-    allowed_symbols = KRAKEN_PAIRS
+    allowed_symbols = ACTIVE_CRYPTO_PAIRS
     yahoo_symbols = {"GBPUSD": "GBPUSD=X", "USDJPY": "JPY=X", "AUDUSD": "AUDUSD=X"}
     biquote_symbols = {"XAUUSD", "XAGUSD", "EURUSD"}
     kraken_intervals = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1h": 60, "4h": 240, "1d": 1440}
@@ -1161,7 +1163,7 @@ async def analyze_strategy(
         quote = await crypto_price(client, payload.symbol)
     entry = float(quote["price"])
     result["symbol"] = {"BTCUSD":"BTC/USD","ETHUSD":"ETH/USD","SOLUSD":"SOL/USD",
-                        "XRPUSD":"XRP/USD","DOGEUSD":"DOGE/USD","LTCUSD":"LTC/USD"}[payload.symbol]
+                        "XRPUSD":"XRP/USD"}[payload.symbol]
     result["interval"] = payload.interval
     result["max_hold_minutes"] = {"15m": 240, "1h": 1440, "4h": 2880, "1d": 10080}[payload.interval]
     result["entry_reference"] = entry
@@ -1247,7 +1249,7 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
                 symbol = row["symbol"].replace("/", "").upper()
                 # Runtime kill-switch: legacy non-crypto paper positions stay in
                 # history but are never refreshed or auto-managed in crypto-only mode.
-                if row["market"] != "Crypto" or symbol not in KRAKEN_PAIRS:
+                if row["market"] != "Crypto" or symbol not in ACTIVE_CRYPTO_PAIRS:
                     skipped.append({
                         "id": trade_id, "reason": "market_disabled_crypto_only"
                     })
