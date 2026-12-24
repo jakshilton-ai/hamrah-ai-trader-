@@ -101,6 +101,12 @@ async def run_agency_review(evidence: dict[str, Any]) -> dict[str, Any]:
             "take_profit", "risk_reward", "tradable", "strategy", "symbol"
         ) if key in candidate
     }
+    market_structure = candidate.get("market_structure")
+    if isinstance(market_structure, dict):
+        compact_candidate["market_structure"] = {
+            key: market_structure.get(key) for key in ("bias", "lookback")
+            if key in market_structure
+        }
     compact_candidate["indicators"] = {
         key: indicators.get(key) for key in (
             "ema20", "ema50", "rsi14", "atr14", "macd_histogram", "volume_ratio"
