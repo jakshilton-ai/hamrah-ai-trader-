@@ -493,7 +493,10 @@ def dashboard_manifest():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "version": APP_VERSION, "timestamp": now_iso(),
-            "live_trading": False, "database": "postgresql" if USE_POSTGRES else "sqlite"}
+            "live_trading": False, "market_mode": "crypto_only",
+            "active_markets": ["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"],
+            "disabled_archived_markets": ["Gold", "Forex", "Metals"],
+            "database": "postgresql" if USE_POSTGRES else "sqlite"}
 
 
 class OwnerMemoryRequest(APIInputModel):
@@ -1242,17 +1245,14 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
             trade_id = row["id"]
             try:
                 symbol = row["symbol"].replace("/", "").upper()
-                if row["market"] == "Crypto" and symbol in KRAKEN_PAIRS:
-                    quote = await crypto_price(client, symbol)
-                elif row["market"] == "Gold":
-                    quote = await gold_price(client)
-                elif row["market"] == "Forex":
-                    quote = await forex_price(client)
-                else:
+                # Runtime kill-switch: legacy non-crypto paper positions stay in
+                # history but are never refreshed or auto-managed in crypto-only mode.
+                if row["market"] != "Crypto" or symbol not in KRAKEN_PAIRS:
                     skipped.append({
-                        "id": trade_id, "reason": "unsupported_market_or_symbol"
+                        "id": trade_id, "reason": "market_disabled_crypto_only"
                     })
                     continue
+                quote = await crypto_price(client, symbol)
 
                 price = float(quote["price"])
                 if not math.isfinite(price) or price <= 0:
