@@ -65,9 +65,9 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
         "no_directional_candidate_or_position_size"
     )
     mtf = result.get("multi_timeframe")
-    mtf_ok = not isinstance(mtf, dict) or mtf.get("confirmed") is True
+    mtf_ok = isinstance(mtf, dict) and mtf.get("confirmed") is True
     quality = result.get("data_quality")
-    quality_ok = not isinstance(quality, dict) or quality.get("valid") is True
+    quality_ok = isinstance(quality, dict) and quality.get("valid") is True
     review_ok = (candidate in ("long","short") and candidate == side
                  and directional.count(candidate) >= 4 and risk_ok and mtf_ok and quality_ok)
     reviewer_vote = candidate if review_ok else "wait"
