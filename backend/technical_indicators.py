@@ -96,3 +96,21 @@ def market_structure_bias(highs: list[float], lows: list[float],
     if close_values[-1] < prior_low:
         return "bearish"
     return "neutral"
+
+
+def volume_ratio(volumes: list[float], period: int = 20,
+                 min_coverage: float = 0.8) -> tuple[float, bool]:
+    """Compare current volume with positive prior bars; reject sparse volume history."""
+    if period < 1 or len(volumes) < period + 1 or not 0 < min_coverage <= 1:
+        return 0.0, False
+    values = [float(value) for value in volumes]
+    if not all(math.isfinite(value) and value >= 0 for value in values):
+        return 0.0, False
+    prior = values[-period - 1:-1]
+    positive = [value for value in prior if value > 0]
+    if len(positive) / period < min_coverage:
+        return 0.0, False
+    average = sum(positive) / len(positive)
+    if average <= 0:
+        return 0.0, False
+    return values[-1] / average, True
