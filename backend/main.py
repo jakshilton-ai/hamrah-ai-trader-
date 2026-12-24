@@ -35,7 +35,7 @@ from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
-from technical_indicators import wilder_atr, wilder_rsi
+from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -1064,13 +1064,9 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     # Use Wilder smoothing for standard RSI(14) and ATR(14), seeded from history.
     rsi = wilder_rsi(closes, 14)
     atr = wilder_atr(highs, lows, closes, 14)
-    macd_line = _ema(closes[-80:], 12) - _ema(closes[-80:], 26)
-    macd_series = []
-    for i in range(26, len(closes)+1):
-        sample = closes[:i]
-        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))
-    macd_signal = _ema(macd_series[-30:], 9)
-    macd_hist = macd_line - macd_signal
+    # Calculate MACD line and signal line from the same full close series.
+    macd_hist = macd_histogram(closes, 12, 26, 9)
+    structure_bias = market_structure_bias(highs, lows, closes, 20)
     avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
     # Missing volume history must never be interpreted as a healthy 1.0 ratio.
     volume_available = avg_volume > 0
@@ -1086,7 +1082,9 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
             "rsi14": round(rsi, 2), "atr14": round(atr, 8),
             "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio, 3),
             "volume_available": volume_available},
-        "score": {"long": long_points, "short": short_points}, "entry_reference": last,
+        "score": {"long": long_points, "short": short_points},
+        "market_structure": {"bias": structure_bias, "lookback": 20},
+        "entry_reference": last,
         "notice": "تحلیل تکنیکال قاعده‌محور است؛ پیش‌بینی قطعی یا توصیه سرمایه‌گذاری نیست. پیشنهاد باید توسط کاربر تأیید شود."
     }
     if side is None or atr <= 0:
