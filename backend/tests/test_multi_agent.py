@@ -29,6 +29,24 @@ class MultiAgentTests(unittest.TestCase):
         self.assertTrue(result["risk_gate"]["passed"])
         self.assertEqual(result["risk_gate"]["status"], "passed")
 
+    def test_reviewer_waits_when_higher_timeframe_is_blocked(self):
+        data = self.sample()
+        data["multi_timeframe"] = {"confirmed": False, "status": "blocked_conflict"}
+        data["tradable"] = False
+        result = evaluate_agents(data, 1.0, 1.0)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["votes"][-1]["agent"], "reviewer")
+        self.assertEqual(result["votes"][-1]["decision"], "wait")
+        self.assertTrue(result["risk_gate"]["passed"])
+
+    def test_reviewer_waits_when_market_data_quality_is_invalid(self):
+        data = self.sample()
+        data["data_quality"] = {"valid": False, "issues": ["stale"]}
+        data["tradable"] = False
+        result = evaluate_agents(data, 1.0, 1.0)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["votes"][-1]["decision"], "wait")
+
     def test_incomplete_data_abstains(self):
         result=evaluate_agents({"indicators":{}},1.0,1.0)
         self.assertFalse(result["approved"])
