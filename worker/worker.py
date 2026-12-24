@@ -226,9 +226,19 @@ class MarketSelectRequest(BaseModel):
 async def market_select(payload: MarketSelectRequest, authorization: str | None = Header(default=None)):
     """Use Ollama to rank only server-approved, risk-gated paper candidates."""
     authorize(authorization)
-    eligible = [c for c in payload.candidates if c.get("tradable") is True
-                and c.get("signal") in ("long", "short")
-                and c.get("scan_symbol")]
+    eligible = [
+        c for c in payload.candidates
+        if c.get("tradable") is True
+        and c.get("signal") in ("long", "short")
+        and c.get("scan_symbol")
+        and isinstance(c.get("multi_agent"), dict)
+        and c["multi_agent"].get("approved") is True
+        and (c["multi_agent"].get("risk_gate") or {}).get("passed") is True
+        and isinstance(c.get("multi_timeframe"), dict)
+        and c["multi_timeframe"].get("confirmed") is True
+        and isinstance(c.get("data_quality"), dict)
+        and c["data_quality"].get("valid") is True
+    ]
     if not eligible:
         return {"mode": "ollama_ai", "selected_symbol": None, "ranking": [],
                 "summary": "هیچ گزینه‌ای از دروازه ریسک عبور نکرده است.",
