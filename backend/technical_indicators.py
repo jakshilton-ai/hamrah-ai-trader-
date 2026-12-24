@@ -47,3 +47,52 @@ def wilder_atr(highs: list[float], lows: list[float], closes: list[float],
     for current in true_ranges[period:]:
         average = ((average * (period - 1)) + current) / period
     return average
+
+
+def ema_series(values: list[float], period: int) -> list[float]:
+    if period < 1 or not values:
+        raise ValueError("EMA requires a positive period and non-empty values.")
+    data = [float(value) for value in values]
+    if not all(math.isfinite(value) for value in data):
+        raise ValueError("EMA values must be finite.")
+    alpha = 2.0 / (period + 1)
+    result = [data[0]]
+    for value in data[1:]:
+        result.append(alpha * value + (1.0 - alpha) * result[-1])
+    return result
+
+
+def macd_histogram(closes: list[float], fast: int = 12,
+                   slow: int = 26, signal: int = 9) -> float:
+    if fast < 1 or slow <= fast or signal < 1 or len(closes) < slow + signal:
+        raise ValueError("MACD requires valid periods and sufficient closing history.")
+    prices = [float(value) for value in closes]
+    if not all(math.isfinite(value) and value > 0 for value in prices):
+        raise ValueError("MACD closing prices must be finite and positive.")
+    fast_line = ema_series(prices, fast)
+    slow_line = ema_series(prices, slow)
+    macd_line = [left - right for left, right in zip(fast_line, slow_line)]
+    signal_line = ema_series(macd_line, signal)
+    return macd_line[-1] - signal_line[-1]
+
+
+def market_structure_bias(highs: list[float], lows: list[float],
+                          closes: list[float], lookback: int = 20) -> str:
+    """Return BOS direction only on a close beyond the preceding lookback range."""
+    if lookback < 2 or not (len(highs) == len(lows) == len(closes)) or len(closes) < lookback + 1:
+        raise ValueError("Market structure requires matching OHLC arrays and lookback + 1 rows.")
+    high_values = [float(value) for value in highs]
+    low_values = [float(value) for value in lows]
+    close_values = [float(value) for value in closes]
+    if not all(math.isfinite(value) and value > 0
+               for values in (high_values, low_values, close_values) for value in values):
+        raise ValueError("Market structure prices must be finite and positive.")
+    if any(high < low for high, low in zip(high_values, low_values)):
+        raise ValueError("Market structure high must not be below low.")
+    prior_high = max(high_values[-lookback - 1:-1])
+    prior_low = min(low_values[-lookback - 1:-1])
+    if close_values[-1] > prior_high:
+        return "bullish"
+    if close_values[-1] < prior_low:
+        return "bearish"
+    return "neutral"
