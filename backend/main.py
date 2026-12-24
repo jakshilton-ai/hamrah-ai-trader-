@@ -35,6 +35,7 @@ from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
+from technical_indicators import wilder_atr, wilder_rsi
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -1053,17 +1054,9 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     if len(closes) < 60:
         raise HTTPException(422, "برای تحلیل معتبر حداقل ۶۰ کندل لازم است.")
     ema20, ema50 = _ema(closes[-80:], 20), _ema(closes[-100:], 50)
-    gains, losses = [], []
-    for i in range(len(closes)-14, len(closes)):
-        delta = closes[i] - closes[i-1]
-        gains.append(max(delta, 0))
-        losses.append(max(-delta, 0))
-    avg_gain, avg_loss = sum(gains)/14, sum(losses)/14
-    rsi = 100.0 if avg_loss == 0 else 100 - (100 / (1 + avg_gain / avg_loss))
-    true_ranges = []
-    for i in range(len(closes)-14, len(closes)):
-        true_ranges.append(max(highs[i]-lows[i], abs(highs[i]-closes[i-1]), abs(lows[i]-closes[i-1])))
-    atr = sum(true_ranges) / len(true_ranges)
+    # Use Wilder smoothing for standard RSI(14) and ATR(14), seeded from history.
+    rsi = wilder_rsi(closes, 14)
+    atr = wilder_atr(highs, lows, closes, 14)
     macd_line = _ema(closes[-80:], 12) - _ema(closes[-80:], 26)
     macd_series = []
     for i in range(26, len(closes)+1):
