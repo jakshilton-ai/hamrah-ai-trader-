@@ -35,6 +35,7 @@ from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
+from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias, volume_ratio
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -811,16 +812,23 @@ async def market_klines(symbol: str = "BTCUSD", interval: str = "1h", limit: int
                 source = "Yahoo Finance chart data"
                 volume_type = "reported_volume"
 
+        # Provider timestamps are candle-open times. Remove any still-forming bar
+        # before calculating indicators; malformed/future rows remain for quality rejection.
+        from market_quality import assess_candle_quality, filter_closed_candles
+        provider_candle_count = len(candles)
+        candles = filter_closed_candles(candles, interval)
+        excluded_open_candles = provider_candle_count - len(candles)
         if len(candles) < 60:
-            raise ValueError(f"Only {len(candles)} valid closed candles; at least 60 are required.")
+            raise ValueError(f"Only {len(candles)} closed candles remain after excluding open bars; at least 60 are required.")
 
-        from market_quality import assess_candle_quality
         quality = assess_candle_quality(candles, interval)
         if not quality["valid"]:
             raise ValueError("Market data quality gate rejected feed: " + "; ".join(quality["issues"]))
 
         return {"symbol": symbol, "interval": interval, "candles": candles,
                 "source": source, "volume_type": volume_type, "count": len(candles),
+                "provider_candle_count": provider_candle_count,
+                "excluded_open_candles": excluded_open_candles,
                 "quality": quality}
     except HTTPException:
         raise
@@ -1053,37 +1061,30 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
     if len(closes) < 60:
         raise HTTPException(422, "برای تحلیل معتبر حداقل ۶۰ کندل لازم است.")
     ema20, ema50 = _ema(closes[-80:], 20), _ema(closes[-100:], 50)
-    gains, losses = [], []
-    for i in range(len(closes)-14, len(closes)):
-        delta = closes[i] - closes[i-1]
-        gains.append(max(delta, 0))
-        losses.append(max(-delta, 0))
-    avg_gain, avg_loss = sum(gains)/14, sum(losses)/14
-    rsi = 100.0 if avg_loss == 0 else 100 - (100 / (1 + avg_gain / avg_loss))
-    true_ranges = []
-    for i in range(len(closes)-14, len(closes)):
-        true_ranges.append(max(highs[i]-lows[i], abs(highs[i]-closes[i-1]), abs(lows[i]-closes[i-1])))
-    atr = sum(true_ranges) / len(true_ranges)
-    macd_line = _ema(closes[-80:], 12) - _ema(closes[-80:], 26)
-    macd_series = []
-    for i in range(26, len(closes)+1):
-        sample = closes[:i]
-        macd_series.append(_ema(sample[-60:], 12) - _ema(sample[-60:], 26))
-    macd_signal = _ema(macd_series[-30:], 9)
-    macd_hist = macd_line - macd_signal
-    avg_volume = sum(volumes[-21:-1]) / max(1, len(volumes[-21:-1]))
-    volume_ratio = volumes[-1] / avg_volume if avg_volume > 0 else 1.0
+    # Use Wilder smoothing for standard RSI(14) and ATR(14), seeded from history.
+    rsi = wilder_rsi(closes, 14)
+    atr = wilder_atr(highs, lows, closes, 14)
+    # Calculate MACD line and signal line from the same full close series.
+    macd_hist = macd_histogram(closes, 12, 26, 9)
+    structure_bias = market_structure_bias(highs, lows, closes, 20)
+    # Require at least 80% non-zero coverage in the prior 20 bars; sparse
+    # provider volume must not inflate the ratio by depressing its baseline.
+    volume_ratio_value, volume_available = volume_ratio(volumes, period=20, min_coverage=0.8)
+    volume_ratio_value = max(0.0, volume_ratio_value) if volume_available else 0.0
     last = closes[-1]
-    long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio >= 0.8])
-    short_points = sum([ema20 < ema50, last < ema20, macd_hist < 0, 32 <= rsi <= 50, volume_ratio >= 0.8])
+    long_points = sum([ema20 > ema50, last > ema20, macd_hist > 0, 50 <= rsi <= 68, volume_ratio_value >= 0.8])
+    short_points = sum([ema20 < ema50, last < ema20, macd_hist < 0, 32 <= rsi <= 50, volume_ratio_value >= 0.8])
     side = "long" if long_points >= 4 and 50 <= rsi <= 68 and long_points > short_points else "short" if short_points >= 4 and 32 <= rsi <= 50 and short_points > long_points else None
     points = long_points if side == "long" else short_points if side == "short" else max(long_points, short_points)
     common = {
         "signal": side or "wait", "confidence": round(points * 20, 1),
         "indicators": {"ema20": round(ema20, 8), "ema50": round(ema50, 8),
             "rsi14": round(rsi, 2), "atr14": round(atr, 8),
-            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio, 3)},
-        "score": {"long": long_points, "short": short_points}, "entry_reference": last,
+            "macd_histogram": round(macd_hist, 8), "volume_ratio": round(volume_ratio_value, 3),
+            "volume_available": volume_available},
+        "score": {"long": long_points, "short": short_points},
+        "market_structure": {"bias": structure_bias, "lookback": 20},
+        "entry_reference": last,
         "notice": "تحلیل تکنیکال قاعده‌محور است؛ پیش‌بینی قطعی یا توصیه سرمایه‌گذاری نیست. پیشنهاد باید توسط کاربر تأیید شود."
     }
     if side is None or atr <= 0:
@@ -1117,6 +1118,8 @@ async def analyze_strategy(
     result["paper_wallet_balance"] = round(wallet_balance, 8)
     result["data_quality"] = candles_result.get("quality", {})
     result["data_source"] = candles_result.get("source")
+    result["provider_candle_count"] = candles_result.get("provider_candle_count", candles_result.get("count"))
+    result["excluded_open_candles"] = candles_result.get("excluded_open_candles", 0)
 
     # A directional candidate must agree with every configured higher timeframe.
     if result.get("signal") in ("long", "short"):
@@ -1440,7 +1443,19 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
     # selected, already risk-approved candidate. Their output never authorizes
     # an entry, changes sizing, or overrides the deterministic risk engine.
     agency_review = {"status": "not_run", "recommendation": "wait",
-                     "reason": "no_risk_approved_candidate_or_ollama_unavailable"}
+                     "reason": "no_risk_approved_candidate"}
+    if not eligible:
+        agency_review["reason"] = "no_risk_approved_candidate"
+    elif not best:
+        agency_review["reason"] = (
+            "market_selector_abstained" if ai_result.get("mode") == "ollama_abstained"
+            else "market_selector_unavailable" if ollama_error
+            else "no_candidate_selected"
+        )
+    elif worker.get("status") != "reachable":
+        agency_review["reason"] = "worker_unavailable"
+    elif worker.get("ollama") != "connected":
+        agency_review["reason"] = "ollama_unavailable"
     if best and worker.get("status") == "reachable" and worker.get("ollama") == "connected":
         try:
             agency_review = await run_agency_review({

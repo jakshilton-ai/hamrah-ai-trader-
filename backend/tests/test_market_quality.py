@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from market_quality import assess_candle_quality
+from market_quality import assess_candle_quality, filter_closed_candles
 
 class MarketQualityTests(unittest.TestCase):
     def candles(self, count=80):
@@ -55,6 +55,43 @@ class MarketQualityTests(unittest.TestCase):
         result=assess_candle_quality(self.candles(),"3h")
         self.assertFalse(result["valid"])
         self.assertEqual(result["score"],0)
+
+    def test_future_dated_latest_candle_fails_closed(self):
+        rows=self.candles()
+        now=datetime.fromisoformat(rows[-1]["timestamp"])-timedelta(minutes=5)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertFalse(result["valid"])
+        self.assertIn("latest candle timestamp is in the future",result["issues"])
+
+    def test_currently_forming_candle_is_excluded(self):
+        rows=self.candles()
+        now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=30)
+        closed=filter_closed_candles(rows,"1h",now=now)
+        self.assertEqual(len(closed),len(rows)-1)
+        self.assertEqual(closed[-1],rows[-2])
+
+    def test_candle_is_included_at_or_after_close_boundary(self):
+        rows=self.candles()
+        now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(hours=1)
+        closed=filter_closed_candles(rows,"1h",now=now)
+        self.assertEqual(len(closed),len(rows))
+
+    def test_malformed_timestamp_is_preserved_for_quality_rejection(self):
+        rows=self.candles()
+        rows[-1]["timestamp"]="not-a-timestamp"
+        closed=filter_closed_candles(rows,"1h")
+        self.assertEqual(closed[-1],rows[-1])
+
+    def test_missing_volume_is_reported_without_falsely_marking_ohlc_invalid(self):
+        rows=self.candles()
+        for row in rows:
+            row["volume"]=0
+        now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=5)
+        result=assess_candle_quality(rows,"1h",now=now)
+        self.assertTrue(result["valid"])
+        self.assertEqual(result["volume_available_count"],0)
+        self.assertEqual(result["volume_coverage_pct"],0)
+        self.assertIn("volume unavailable across all candles",result["warnings"])
 
 if __name__ == "__main__":
     unittest.main()

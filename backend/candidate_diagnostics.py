@@ -62,18 +62,27 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
 
     approved = multi.get("approved") is True and item.get("tradable") is True
     hard_gates_pass = quality.get("valid") is True and mtf.get("confirmed") is True and risk.get("passed") is True
-    watch = not approved and hard_gates_pass and direction in ("long", "short") and top_votes >= 3
+    watch = (not approved and hard_gates_pass and direction in ("long", "short")
+             and top_votes >= 3 and not (side in ("long", "short") and side != direction))
     if not approved and item.get("reason") and mtf.get("confirmed") is not False:
         add("strategy_gate", "فیلتر نهایی استراتژی پیشنهاد را متوقف کرده", item.get("reason"))
     if not approved and not blockers:
         add("not_approved", "شرایط نهایی پیشنهاد تأیید نشده",
             "شرایط لازم برای پیشنهاد پژوهشی کامل نیست.")
 
+    directional_names = {"trend", "momentum", "macd", "volume", "structure", "volatility"}
     vote_reasons = [
         {"agent": str(v.get("agent", "")), "decision": str(v.get("decision", "wait")),
          "reason": str(v.get("reason", ""))[:200]}
-        for v in votes if isinstance(v, dict) and v.get("decision") == "wait"
+        for v in votes if isinstance(v, dict) and v.get("agent") in directional_names
+        and v.get("decision") == "wait"
     ][:6]
+    control_reasons = [
+        {"agent": str(v.get("agent", "")), "decision": str(v.get("decision", "wait")),
+         "reason": str(v.get("reason", ""))[:200]}
+        for v in votes if isinstance(v, dict) and v.get("agent") in {"risk", "reviewer"}
+        and v.get("decision") == "wait"
+    ]
     if not approved and not watch and not blockers:
         add("insufficient_evidence", "شواهد کافی برای قرارگیری در فهرست پایش وجود ندارد")
 
@@ -88,6 +97,7 @@ def explain_candidate(item: dict[str, Any]) -> dict[str, Any]:
         "chronos_alignment": chronos_alignment,
         "blockers": blockers[:8],
         "waiting_agents": vote_reasons,
+        "control_agents": control_reasons,
         "research_only": True,
         "can_open_trade": False,
     }

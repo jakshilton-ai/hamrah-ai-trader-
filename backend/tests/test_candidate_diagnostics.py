@@ -63,6 +63,22 @@ class CandidateDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result["vote_counts"]["directional_agents"], 6)
         self.assertEqual(result["vote_counts"]["total_agents"], 8)
 
+    def test_risk_and_reviewer_waits_are_separate_from_directional_votes(self):
+        item = sample()
+        next(v for v in item["multi_agent"]["votes"] if v["agent"] == "risk")["decision"] = "wait"
+        result = explain_candidate(item)
+        self.assertTrue(all(v["agent"] not in ("risk", "reviewer")
+                            for v in result["waiting_agents"]))
+        self.assertEqual({v["agent"] for v in result["control_agents"]},
+                         {"risk", "reviewer"})
+
+    def test_direction_conflict_is_not_eligible_for_near_consensus_watchlist(self):
+        item = sample()
+        item["side"] = "short"
+        result = explain_candidate(item)
+        self.assertFalse(result["watchlist_eligible"])
+        self.assertIn("direction_conflict", [b["code"] for b in result["blockers"]])
+
     def test_chronos_conflict_is_reported_but_not_trade_authority(self):
         item = sample()
         item["kronos"]["direction"] = "down"

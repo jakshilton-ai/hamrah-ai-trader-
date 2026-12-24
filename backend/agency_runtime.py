@@ -5,7 +5,6 @@ models or autonomous processes. No tools, orders, wallets, or risk mutation exis
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 from typing import Any
@@ -31,6 +30,8 @@ SPECIALISTS = {
 }
 
 def _parse_json(text: str) -> dict[str, Any] | None:
+    if not isinstance(text, str):
+        return None
     try:
         value = json.loads(text)
         return value if isinstance(value, dict) else None
@@ -100,6 +101,12 @@ async def run_agency_review(evidence: dict[str, Any]) -> dict[str, Any]:
             "take_profit", "risk_reward", "tradable", "strategy", "symbol"
         ) if key in candidate
     }
+    market_structure = candidate.get("market_structure")
+    if isinstance(market_structure, dict):
+        compact_candidate["market_structure"] = {
+            key: market_structure.get(key) for key in ("bias", "lookback")
+            if key in market_structure
+        }
     compact_candidate["indicators"] = {
         key: indicators.get(key) for key in (
             "ema20", "ema50", "rsi14", "atr14", "macd_histogram", "volume_ratio"
@@ -114,6 +121,26 @@ async def run_agency_review(evidence: dict[str, Any]) -> dict[str, Any]:
     risk_gate = multi_agent.get("risk_gate")
     if risk_gate is not None:
         compact_candidate["risk_gate"] = str(risk_gate)[:160]
+    mtf = candidate.get("multi_timeframe")
+    if isinstance(mtf, dict):
+        compact_candidate["multi_timeframe"] = {
+            key: mtf.get(key) for key in ("status", "confirmed", "expected_bias", "reason")
+            if key in mtf
+        }
+        frames = mtf.get("timeframes")
+        if isinstance(frames, dict):
+            compact_candidate["multi_timeframe"]["timeframes"] = {
+                str(frame): {key: value.get(key) for key in ("bias", "aligned")
+                             if key in value}
+                for frame, value in list(frames.items())[:4] if isinstance(value, dict)
+            }
+    quality = candidate.get("data_quality")
+    if isinstance(quality, dict):
+        compact_candidate["data_quality"] = {
+            key: quality.get(key) for key in
+            ("valid", "score", "issues", "warnings", "volume_coverage_pct")
+            if key in quality
+        }
     compact_kronos = {
         key: kronos.get(key) for key in ("signal", "change_pct", "direction", "confidence")
         if key in kronos
@@ -142,7 +169,11 @@ async def run_agency_review(evidence: dict[str, Any]) -> dict[str, Any]:
         _run_specialist(role, system, safe_evidence)
         for role, system in SPECIALISTS.items()
     ]
-    agents = await asyncio.gather(*tasks)
+    # Run one prompt at a time: the owner's local Ollama host has limited RAM.
+    # Sequential execution avoids three concurrent generations competing for memory.
+    agents = []
+    for task in tasks:
+        agents.append(await task)
     healthy = [a for a in agents if a.get("status") == "ok"]
     blocked = [a for a in agents if a.get("status") != "ok"]
     # No majority vote can turn missing specialist evidence into a trade signal.
