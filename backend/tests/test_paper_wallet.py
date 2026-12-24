@@ -82,6 +82,54 @@ class PaperWalletLedgerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(wallet["ledger_entries"], 1)
         self.assertEqual(wallet["entries"][0]["trade_id"], trade_id)
 
+    async def _create_auto_managed_trade(self):
+        payload = self.trade_payload()
+        payload["auto_manage"] = True
+        opened = await self.client.post(
+            "/api/paper/trades", json=payload, headers=self.headers()
+        )
+        self.assertEqual(opened.status_code, 200, opened.text)
+        return opened.json()["id"]
+
+    async def test_auto_monitor_closes_at_stop_and_writes_ledger_once(self):
+        trade_id = await self._create_auto_managed_trade()
+        with patch.object(api, "crypto_price", new=AsyncMock(return_value={"price": 98, "quote": "USD"})):
+            response = await self.client.post("/api/paper/monitor", headers=self.headers())
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertTrue(result["healthy"])
+        self.assertEqual(result["checked"], 1)
+        self.assertEqual(result["closed"][0]["id"], trade_id)
+        self.assertEqual(result["closed"][0]["reason"], "stop_loss")
+        self.assertEqual(result["failed"], [])
+        wallet = (await self.client.get(
+            "/api/paper/wallet", headers=self.headers()
+        )).json()
+        self.assertEqual(wallet["ledger_entries"], 1)
+        self.assertEqual(wallet["entries"][0]["trade_id"], trade_id)
+        self.assertEqual(wallet["reserved_risk"], 0)
+
+    async def test_auto_monitor_reports_price_feed_failure_and_keeps_trade_open(self):
+        trade_id = await self._create_auto_managed_trade()
+        with patch.object(api, "crypto_price", new=AsyncMock(side_effect=httpx.ConnectError("feed unavailable"))):
+            response = await self.client.post("/api/paper/monitor", headers=self.headers())
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertFalse(result["healthy"])
+        self.assertEqual(result["closed"], [])
+        self.assertEqual(result["failed"][0]["id"], trade_id)
+        self.assertIn("ConnectError", result["failed"][0]["error"])
+        trades = (await self.client.get(
+            "/api/paper/trades", headers=self.headers()
+        )).json()["items"]
+        trade = next(item for item in trades if item["id"] == trade_id)
+        self.assertEqual(trade["status"], "OPEN")
+        wallet = (await self.client.get(
+            "/api/paper/wallet", headers=self.headers()
+        )).json()
+        self.assertEqual(wallet["ledger_entries"], 0)
+        self.assertEqual(wallet["reserved_risk"], 1)
+
     async def test_strategy_sizing_uses_server_wallet_not_client_balance(self):
         payload = api.StrategyRequest(
             symbol="BTCUSD", interval="1h", balance=1, max_risk_pct=1
