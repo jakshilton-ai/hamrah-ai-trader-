@@ -849,32 +849,21 @@ async function checkAI(){
  button.disabled=true;
  $('aiStatus').textContent='در حال بررسی سرور و موتورهای محلی…';
  try{
-  let d=null, lastError='';
-  for(let attempt=0;attempt<3;attempt++){
-   if(attempt>0){
-    $('aiStatus').textContent='پاسخ Worker موقتاً دریافت نشد؛ تلاش مجدد خودکار '+attempt+' از 2…';
-    await new Promise(resolve=>setTimeout(resolve,1500*attempt));
-   }
-   try{
-    const r=await fetch(base+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});
-    let body={};try{body=await r.json()}catch(_){throw new Error('پاسخ سرور قابل‌خواندن نیست (HTTP '+r.status+')')}
-    if(!r.ok){
-     const detail=typeof body.detail==='string'?body.detail:(body.message||JSON.stringify(body));
-     if([502,503,504].includes(r.status)&&attempt<2){lastError='HTTP '+r.status+' · '+detail;continue}
-     throw new Error('HTTP '+r.status+' · '+detail);
-    }
-    d=body;
-    if(d.status!=='unreachable'||attempt===2)break;
-    lastError=d.message||'Worker موقتاً پاسخ‌گو نیست.';
-   }catch(error){
-    if(attempt===2)throw error;
-    lastError=String(error.message||error);
-   }
+  const r=await fetch(base+'/api/ai/status',{cache:'no-store',headers:hamrahHeaders()});
+  let d={};try{d=await r.json()}catch(_){throw new Error('پاسخ سرور قابل‌خواندن نیست (HTTP '+r.status+')')}
+  if(!r.ok){
+   const detail=typeof d.detail==='string'?d.detail:(d.message||JSON.stringify(d));
+   throw new Error('HTTP '+r.status+' · '+detail);
   }
-  if(!d)throw new Error(lastError||'پاسخی از سرور دریافت نشد.');
-  const workerLabel=d.status==='unreachable'?'Worker موقتاً در دسترس نیست':'Worker: '+(d.status||'نامشخص');
+  const workerLabel=d.status==='unreachable'?'Worker موقتاً در دسترس نیست':
+   d.status==='auth_error'?'خطای احراز هویت Worker':'Worker: '+(d.status||'نامشخص');
   const apiLabel='API: متصل';
-  $('aiStatus').textContent=(d.status==='unreachable'?apiLabel+' | '+workerLabel: 'وضعیت سرور: '+(d.status||'نامشخص'))+' | Ollama: '+(d.ollama||'نامشخص')+' | Chronos-3: '+(d.forecast_status||d.kronos||'نامشخص')+' | مدل زبانی: '+(d.ollama_model||'—')+' | مدل کندلی: '+(d.forecast_model||d.kronos_model||'—')+(d.message?' | '+d.message:'');
+  $('aiStatus').textContent=(d.status==='unreachable'||d.status==='auth_error'?apiLabel+' | '+workerLabel:'وضعیت سرور: '+(d.status||'نامشخص'))+
+   ' | Ollama: '+(d.ollama||'نامشخص')+
+   ' | Chronos-3: '+(d.forecast_status||d.kronos||'نامشخص')+
+   ' | مدل زبانی: '+(d.ollama_model||'—')+
+   ' | مدل کندلی: '+(d.forecast_model||d.kronos_model||'—')+
+   (d.message?' | '+d.message:'');
  }catch(e){$('aiStatus').textContent='خطا در بررسی موتورهای هوش مصنوعی: '+String(e.message||e)}
  finally{button.disabled=false}
 }
