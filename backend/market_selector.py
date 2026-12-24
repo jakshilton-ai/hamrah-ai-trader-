@@ -13,6 +13,10 @@ def choose_ai_candidate(candidates: list[dict[str, Any]], ai_result: dict[str, A
         and isinstance(item.get("multi_agent"), dict)
         and item["multi_agent"].get("approved") is True
         and (item["multi_agent"].get("risk_gate") or {}).get("passed") is True
+        and isinstance(item.get("multi_timeframe"), dict)
+        and item["multi_timeframe"].get("confirmed") is True
+        and isinstance(item.get("data_quality"), dict)
+        and item["data_quality"].get("valid") is True
     }
     selected_symbol = ai_result.get("selected_symbol")
     if ai_result.get("mode") == "ollama_ai":
