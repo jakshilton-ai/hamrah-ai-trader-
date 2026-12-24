@@ -222,68 +222,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
 
 
 
-/* PRIME spatial cockpit shell — lightweight CSS, no heavy 3D runtime */
-.prime-cockpit{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,380px) minmax(0,1fr);gap:14px;align-items:stretch;margin:0 0 18px;padding:18px;border:1px solid #28577c;border-radius:24px;background:radial-gradient(ellipse at 50% 48%,#123d6570,transparent 48%),radial-gradient(ellipse at 8% 10%,#163e6644,transparent 38%),linear-gradient(145deg,#071426,#080d1d 65%,#101735);box-shadow:0 20px 55px #0006,inset 0 0 45px #268ac51a}
-.prime-cockpit:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.32;background-image:radial-gradient(#8edfff 1px,transparent 1px),radial-gradient(#6f9dff 1px,transparent 1px);background-size:67px 67px,113px 113px;background-position:0 0,31px 48px;mask-image:linear-gradient(90deg,#000,transparent 45%,#000)}
-.prime-side{display:flex;flex-direction:column;justify-content:center;gap:10px;min-width:0}
-.prime-readout{padding:12px;border:1px solid #294d70;border-radius:15px;background:#08182acc;min-height:82px}
-.prime-readout b{display:block;color:#9deaff;font-size:11px;letter-spacing:.6px;margin-bottom:4px}
-.prime-readout span{font-size:12px;color:#c5d9ee}
-.prime-core{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:330px;position:relative}
-.prime-orbit{position:absolute;width:min(82%,280px);aspect-ratio:1;border:1px solid #51c9ff55;border-radius:50%;box-shadow:0 0 34px #1b9de633,inset 0 0 30px #279dce22;animation:primeOrbit 16s linear infinite}
-.prime-orbit:before,.prime-orbit:after{content:"";position:absolute;inset:12%;border:1px dashed #7b9bff66;border-radius:50%;transform:rotateX(68deg) rotate(25deg)}
-.prime-orbit:after{inset:23%;transform:rotateX(68deg) rotate(-35deg);border-color:#54e6df66}
-.prime-avatar-placeholder{position:relative;width:190px;height:190px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 24px #37caff77)}
-.prime-avatar-svg{width:184px;height:184px;overflow:visible;animation:primeNeuralFloat 7s ease-in-out infinite}
-.prime-avatar-svg .face-line{fill:none;stroke:#8ceeff;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 4px #46dfff)}
-.prime-avatar-svg .fine-line{fill:none;stroke:#5c9fff;stroke-width:.8;opacity:.78}
-.prime-avatar-svg .node{fill:#b7f7ff;filter:drop-shadow(0 0 4px #36cfff);transform-box:fill-box;transform-origin:center;animation:primeNodePulse 2.8s ease-in-out infinite alternate}
-.prime-avatar-svg .node:nth-of-type(2n){animation-delay:.8s}
-.prime-avatar-svg .orbit-line{fill:none;stroke:#43d9ff;stroke-width:.7;stroke-dasharray:2 5;opacity:.65}
-@keyframes primeNeuralFloat{0%,100%{transform:translateY(0) scale(1);filter:brightness(.95)}50%{transform:translateY(-4px) scale(1.025);filter:brightness(1.22)}}
-@keyframes primeNodePulse{from{opacity:.45;transform:scale(.7)}to{opacity:1;transform:scale(1.35)}}
-@media(prefers-reduced-motion:reduce){.prime-avatar-svg,.prime-avatar-svg .node{animation:none}}
-.prime-core h3{position:relative;margin:12px 0 0;font-size:16px;color:#e8faff;letter-spacing:1px}
-.prime-core p{position:relative;margin:4px 0 10px;color:#83b8d8;font-size:11px}
-.prime-voice-controls{position:relative;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.prime-voice-controls button{font-size:11px;padding:9px 12px}
-.prime-voice-controls .mic-on{background:#642a42;color:#ffe2ec;border:1px solid #c35b7e}
-.prime-voice-status{position:relative;min-height:22px;color:#8debdc;font-size:10px}
-.prime-command{position:relative;width:100%;max-width:340px;margin-top:8px}
-.prime-command input{margin-bottom:6px;background:#071426}
-@keyframes primeOrbit{to{transform:rotate(360deg)}}
-@media(max-width:900px){.prime-cockpit{grid-template-columns:1fr 1fr}.prime-core{grid-column:1/-1;grid-row:1;min-height:300px}.prime-side{display:grid;grid-template-columns:1fr 1fr}}
-@media(max-width:560px){.prime-cockpit{grid-template-columns:1fr;padding:12px}.prime-core{grid-column:auto;min-height:290px}.prime-side{grid-template-columns:1fr 1fr}.prime-readout{min-height:74px;padding:9px}}
-
-/* PRIME immersive command environment — GPU-light layered HUD */
-body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;background-image:linear-gradient(#4bb8e80b 1px,transparent 1px),linear-gradient(90deg,#4bb8e80b 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 50% 30%,#000 0%,transparent 78%)}
-body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 52%,transparent 20%,#02071155 100%);opacity:.85}
-.prime-cockpit{min-height:390px;padding:42px 20px 20px;border-color:#3b759a;background:radial-gradient(ellipse at 50% 46%,#1b689455,transparent 38%),radial-gradient(ellipse at 50% 100%,#192f6255,transparent 54%),linear-gradient(145deg,#061326 0%,#07101f 48%,#0b1530 100%);box-shadow:0 24px 70px #0008,0 0 48px #168cc522,inset 0 0 65px #2b91d51b}
-.prime-cockpit:before{opacity:.25;background-image:radial-gradient(#a3eaff 1px,transparent 1px),radial-gradient(#8b9fff 1px,transparent 1px),linear-gradient(90deg,#6bcaff0b 1px,transparent 1px);background-size:73px 73px,127px 127px,46px 46px;background-position:0 0,31px 47px,0 0;mask-image:linear-gradient(90deg,#000,transparent 48%,#000)}
-.prime-cockpit:after{content:"PRIME INTELLIGENCE GRID   /   PRIVATE OWNER NETWORK";position:absolute;top:15px;right:22px;color:#6db8db;font:9px/1.4 Consolas,monospace;letter-spacing:2px;opacity:.8}
-.prime-cockpit .prime-side{position:relative;z-index:1}
-.prime-readout{position:relative;overflow:hidden;min-height:104px;padding:16px 14px;border-color:#2c5d7c;background:linear-gradient(135deg,#0c2239ed,#09172beF 72%);box-shadow:0 12px 28px #0004,inset 0 1px #a8eaff0b;transition:transform .2s,border-color .2s,box-shadow .2s}
-.prime-readout:before{content:"";position:absolute;top:0;right:0;width:48px;height:2px;background:linear-gradient(90deg,transparent,#65e5ff);box-shadow:0 0 12px #55dfff}
-.prime-readout:hover{transform:translateY(-2px);border-color:#4aaed0;box-shadow:0 15px 32px #0006,0 0 20px #32c7ed18}
-.prime-readout b{font:10px/1.5 Consolas,monospace;color:#83dcf4;letter-spacing:1.3px}
-.prime-readout span{display:block;line-height:2;color:#d0e5f6}
-.prime-core{z-index:1;min-height:330px}
-.prime-orbit{width:min(88%,300px);border-color:#51c9ff33;box-shadow:0 0 46px #1b9de622,inset 0 0 42px #279dce18;animation:primeOrbit 30s linear infinite}
-.prime-orbit:before,.prime-orbit:after{border-style:solid;border-color:#7bcbff55;transform:rotateX(72deg) rotate(25deg)}
-.prime-orbit:after{border-color:#54e6df44;transform:rotateX(72deg) rotate(-35deg)}
-.prime-avatar-placeholder{z-index:1;filter:drop-shadow(0 0 28px #37caff88)}
-.prime-avatar-halo{background:radial-gradient(circle,#a5f7ff33,#3179c722 44%,transparent 72%);border-color:#9beaff88;box-shadow:0 0 42px #38bfff88,inset 0 0 22px #38bfff33}
-.prime-core h3{font-size:18px;text-shadow:0 0 20px #54dfff55}
-.prime-core p{letter-spacing:.4px}
-.prime-voice-status{color:#9de9e1}
-.prime-command{max-width:360px}
-.prime-command input{border-color:#3b6b91;background:#061426dd;box-shadow:inset 0 0 18px #278ac511}
-@media(prefers-reduced-motion:reduce){.prime-orbit,.hero:before{animation:none!important}.prime-readout{transition:none}}
-@media(max-width:900px){.prime-cockpit{padding-top:42px;min-height:0}}
-@media(max-width:560px){.prime-cockpit:after{right:13px;top:12px;font-size:7px;letter-spacing:1px}.prime-cockpit{padding-top:36px}.prime-readout{min-height:82px}}
-
-
-.prime-avatar-placeholder img{width:100%;height:100%;object-fit:cover;border-radius:50%;border:1px solid #62dfff88;box-shadow:0 0 30px #35cfff88,0 0 75px #258bff44}
+/* Compact crypto-first interface: avatar and animated cockpit styles removed. */
 </style>
 </head>
 <body>
@@ -428,11 +367,9 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <div class="card"><div class="stat-label">معاملات ثبت‌شده</div><div class="stat-value" id="count">0</div><small class="muted">معاملات کاغذی</small></div>
  <div class="card"><div class="stat-label">سود/زیان بسته‌شده</div><div class="stat-value" id="pnl">0</div><small class="muted">واحد آزمایشی</small></div>
 </div>
-<h3 class="section-title">انتخاب بازار</h3>
+<h3 class="section-title">بازار فعال</h3>
 <div class="markets">
- <div class="card market active" data-market="Crypto"><div class="symbol">₿</div><strong>ارز دیجیتال</strong><small>BTC / ETH · موتور در انتظار اتصال</small></div>
- <div class="card market" data-market="Gold"><div class="symbol">◆</div><strong>طلا</strong><small>XAU/USD · موتور در انتظار اتصال</small></div>
- <div class="card market" data-market="Forex"><div class="symbol">⇄</div><strong>فارکس</strong><small>EUR/USD · موتور در انتظار اتصال</small></div>
+ <div class="card market active" data-market="Crypto"><div class="symbol">₿</div><strong>بازار رمزارزها</strong><small>BTC / ETH · تنها بازار فعال</small></div>
 </div>
 <section class="card" id="livePanel" style="margin-top:12px">
  <div class="row"><strong>اتصال به داده زنده بازار</strong><span id="apiState" class="gold">سرور هنوز تنظیم نشده</span></div>
@@ -511,8 +448,8 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
 
 </style>
 <section class="card" id="oneShotResearchPanel" style="margin-top:12px;border-color:#69a9ff">
- <div class="row"><strong>اسکن پژوهشی چهار بازار</strong><button id="scanMarketsOnlyTop" class="secondary">اجرای اسکن یک‌باره</button></div>
- <small class="muted">تحلیل BTC، ETH، طلا و EUR/USD با Ollama و Chronos-3؛ فقط گزارش پژوهشی است و هیچ معامله‌ای باز نمی‌کند.</small>
+ <div class="row"><strong>اسکن پژوهشی رمزارزها</strong><button id="scanMarketsOnlyTop" class="secondary">اجرای اسکن یک‌باره</button></div>
+ <small class="muted">تحلیل BTC و ETH با Ollama و Chronos-3؛ فقط گزارش پژوهشی است و هیچ معامله‌ای باز نمی‌کند. سایر بازارها در این نسخه غیرفعال‌اند.</small>
  <div id="scanMarketsResultTop" class="empty">برای شروع، دکمه «اجرای اسکن یک‌باره» را بزن.</div>
 </section>
 <style>
@@ -532,11 +469,11 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <div class="status"><span>تعداد مشاهدات بازار</span><b id="marketMemoryCount">—</b></div>
  <div class="status"><span>گزارش نهنگ‌ها و معامله‌گران عمومی</span><b id="traderMemoryCount">—</b></div>
  <div id="researchMemoryItems" class="empty">برای مشاهده حافظه پژوهشی، ابتدا با نشست امن مالک وارد شو.</div>
- <small class="muted">عامل اول کندل‌ها و نوسان BTC، ETH، طلا و EUR/USD را در چند بازه بررسی می‌کند؛ عامل دوم گزارش‌های عمومی نهنگ‌ها و معامله‌گران را می‌خواند. اطلاعات در Neon PostgreSQL ذخیره می‌شوند و گزارش‌ها تا راستی‌آزمایی مستقل قطعی نیستند.</small>
+ <small class="muted">عامل اول کندل‌ها، روند، نوسان و حجم BTC و ETH را در چند بازه بررسی می‌کند؛ عامل دوم گزارش‌های عمومی نهنگ‌ها و معامله‌گران رمزارز را می‌خواند. اطلاعات در Neon PostgreSQL ذخیره می‌شوند و گزارش‌ها تا راستی‌آزمایی مستقل قطعی نیستند.</small>
  <div class="card" style="margin-top:14px;border-color:#4a7396">
   <div class="row"><strong>حافظه تاریخی تصمیم‌های بازار</strong><span id="signalHistoryCount" class="muted">—</span></div>
   <div id="signalHistoryStatus" class="empty">هنوز سابقه‌ای دریافت نشده است.</div>
-  <div id="signalHistoryItems" class="empty">پس از هر اسکن پژوهشی، تصمیم چهار بازار در اینجا ثبت می‌شود.</div>
+  <div id="signalHistoryItems" class="empty">پس از هر اسکن پژوهشی BTC و ETH، تصمیم‌ها در اینجا ثبت می‌شوند.</div>
   <small class="muted">جهت و پیش‌بینی هر اسکن ذخیره می‌شود. دقت Chronos یا عوامل تا زمانی که قیمت‌های بعدی مستقل بررسی نشوند محاسبه نخواهد شد.</small>
  </div>
  <div class="card" style="margin-top:14px;border-color:#4a7396">
@@ -579,8 +516,6 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
   <div>
    <strong>وضعیت موتورهای تحلیلی</strong>
    <div class="status"><span>Crypto Engine</span><span id="engineCrypto" class="gold">در حال بررسی داده زنده…</span></div>
-   <div class="status"><span>Gold Engine</span><span id="engineGold" class="gold">در حال بررسی داده زنده…</span></div>
-   <div class="status"><span>Forex Engine</span><span id="engineForex" class="gold">در حال بررسی داده زنده…</span></div>
    <div class="status"><span>Risk Engine</span><span class="green">قوانین پایه فعال</span></div>
   </div>
   <div>
@@ -694,7 +629,6 @@ function render(){
  $('trades').innerHTML=trades.length?trades.map(t=>{const isClosed=t.status==='CLOSED';const isCancelled=t.status==='CANCELLED';const result=Number(t.pnl||0);const state=isClosed?`<b class="${result>=0?'green':''}">${result>=0?'+':''}${result.toFixed(4)} واحد مجازی</b> · خروج ${t.exit_price}`:isCancelled?'<b class="muted">لغوشده · بدون محاسبه سود/زیان</b>':`<b class="gold">باز · در انتظار قیمت خروج</b> <button class="secondary" data-close="${t.id}" style="padding:5px 9px;margin-right:8px">بستن با قیمت</button> <button class="secondary" data-cancel="${t.id}" style="padding:5px 9px;margin-right:5px">لغو معامله</button>`;return `<div class="trade"><b>${esc(t.symbol)}</b> · ${esc(t.market)} · ${t.side==='long'?'خرید':'فروش'}<br><span class="muted">ورود ${t.entry} · حد ضرر ${t.stop_loss} · اندازه ${t.size}</span><br>${state}<br><span class="muted">· ${new Date(t.created_at).toLocaleString('fa-IR')}</span></div>`}).join(''):'<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-document.querySelectorAll('.market').forEach(el=>el.addEventListener('click',()=>{document.querySelectorAll('.market').forEach(x=>x.classList.remove('active'));el.classList.add('active');selected=el.dataset.market;$('tradeMarket').value=selected}));
 document.querySelectorAll('[data-tab]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('[data-tab]').forEach(x=>{x.classList.remove('active');x.classList.add('secondary')});btn.classList.add('active');btn.classList.remove('secondary');document.querySelectorAll('.tab').forEach(x=>x.classList.add('hidden'));$(btn.dataset.tab).classList.remove('hidden');if(btn.dataset.tab==='history')loadPaperTrades()}));
  document.querySelectorAll('[data-jump]').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.main-nav [data-jump]').forEach(x=>x.classList.remove('active'));btn.classList.add('active');const target=$(btn.dataset.jump);if(target){setTimeout(()=>target.scrollIntoView({behavior:'smooth',block:'start'}),30)}}));
 function hamrahHeaders(extra={}) { return {...extra}; }
@@ -788,28 +722,21 @@ function apiBase(){return (apiInput.value||DEFAULT_API_BASE).trim().replace(/\/+
 function showApiState(message,ok=false){apiState.textContent=message;apiState.className=ok?'green':'gold'}
 function fmtPrice(v){return Number(v).toLocaleString('en-US',{maximumFractionDigits:6})}
 function renderQuotes(items){
- const live=item=>item && item.status==='live' && item.price!==null && Number.isFinite(Number(item.price));
+ const live=item=>item && item.market==='Crypto' && item.status==='live' && item.price!==null && Number.isFinite(Number(item.price));
  const crypto=items.filter(x=>x.market==='Crypto');
- const states={
-  Crypto:crypto.length>0 && crypto.every(live),
-  Gold:items.some(x=>x.market==='Gold' && live(x)),
-  Forex:items.some(x=>x.market==='Forex' && live(x))
- };
- [['Crypto','engineCrypto'],['Gold','engineGold'],['Forex','engineForex']].forEach(([market,id])=>{
-  const el=$(id),ok=states[market];
-  el.textContent=ok?'داده زنده فعال':'داده زنده در دسترس نیست';
-  el.className=ok?'green':'gold';
- });
- document.querySelectorAll('.market').forEach(card=>{
-  const market=card.dataset.market,small=card.querySelector('small');
-  if(small)small.textContent=market==='Crypto'?'BTC / ETH · '+(states.Crypto?'داده زنده فعال':'در انتظار داده زنده'):
-   market==='Gold'?'XAU/USD · '+(states.Gold?'داده زنده فعال':'در انتظار داده زنده'):
-   'EUR/USD · '+(states.Forex?'داده زنده فعال':'در انتظار داده زنده');
- });
- quoteBox.innerHTML=items.map(item=>{
+ const cryptoReady=crypto.length>0 && crypto.every(live);
+ const engine=$('engineCrypto');
+ if(engine){
+  engine.textContent=cryptoReady?'داده زنده رمزارز فعال':'داده زنده رمزارز در دسترس نیست';
+  engine.className=cryptoReady?'green':'gold';
+ }
+ const card=document.querySelector('.market[data-market="Crypto"]');
+ const small=card&&card.querySelector('small');
+ if(small)small.textContent='BTC / ETH · '+(cryptoReady?'داده زنده فعال':'در انتظار داده زنده');
+ quoteBox.innerHTML=crypto.map(item=>{
   const available=live(item);
-  return '<div class="status"><span><b>'+esc(item.symbol)+'</b><br><small class="muted">'+esc(item.market)+' · '+esc(item.source||'منبع نامشخص')+'</small></span><span style="text-align:left"><b class="'+(available?'green':'gold')+'">'+(available?fmtPrice(item.price)+' '+esc(item.quote||''):'ناموجود')+'</b><br><small class="muted">'+esc(item.updated_at||'')+'</small></span></div>';
- }).join('');
+  return '<div class="status"><span><b>'+esc(item.symbol)+'</b><br><small class="muted">رمزارز · '+esc(item.source||'منبع نامشخص')+'</small></span><span style="text-align:left"><b class="'+(available?'green':'gold')+'">'+(available?fmtPrice(item.price)+' '+esc(item.quote||''):'ناموجود')+'</b><br><small class="muted">'+esc(item.updated_at||'')+'</small></span></div>';
+ }).join('')||'<div class="empty">هنوز قیمت رمزارزی دریافت نشده است.</div>';
 }
 async function refreshMarkets(){
  const base=apiBase();
@@ -934,7 +861,7 @@ function stopHamrahLiveSocket(){
 function connectHamrahLiveChart(symbol,seconds){
  stopHamrahLiveSocket();
  const pair=hamrahKrakenSymbols[symbol];
- if(!pair){window.__hamrahCandles=null;$('chartState').textContent='جریان تیک زنده فعلاً برای این نماد در دسترس نیست';$('chartState').className='gold';$('chartMeta').textContent='نمای ثانیه‌ای فعلاً برای BTC/USD و ETH/USD از جریان عمومی معاملات Kraken فعال است. برای طلا و فارکس باید منبع تیک مجاز و زنده متصل شود.';return}
+ if(!pair){window.__hamrahCandles=null;$('chartState').textContent='جریان تیک زنده فعلاً برای این نماد در دسترس نیست';$('chartState').className='gold';$('chartMeta').textContent='نمای ثانیه‌ای فقط برای BTC/USD و ETH/USD از جریان عمومی معاملات Kraken فعال است.';return}
  hamrahLiveCandles=[];hamrahLiveBucket=0;hamrahLiveSeconds=seconds;hamrahLiveSymbol=symbol;
  window.__hamrahCandles=null;const liveCanvas=$('candleChart');liveCanvas.getContext('2d').clearRect(0,0,liveCanvas.width,liveCanvas.height);
  $('chartState').textContent='در حال اتصال به جریان معاملات زنده…';$('chartState').className='gold';
@@ -1132,7 +1059,7 @@ render();
    if(!riskResponse.ok)throw new Error(errText(riskConfig.detail||riskConfig));
    const maxRiskPct=Number(riskConfig.max_risk_pct);
    if(riskConfig.live_trading!==false||!Number.isFinite(maxRiskPct)||maxRiskPct<=0||maxRiskPct>1)throw new Error('Invalid server risk configuration.');
-   const d=proposal,body={market:(['XAUUSD','XAU/USD'].includes(d.symbol)?'Gold':['EURUSD','EUR/USD'].includes(d.symbol)?'Forex':'Crypto'),symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:maxRiskPct,auto_manage:true,strategy:'HAMRAH-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
+   const d=proposal,body={market:'Crypto',symbol:d.symbol,side:d.side,balance:1,entry:d.entry_reference,stop_loss:d.stop_loss,take_profit:d.take_profit,size:d.size,max_risk_pct:maxRiskPct,auto_manage:true,strategy:'HAMRAH-CRYPTO-TECH-v1',max_hold_minutes:d.max_hold_minutes||1440};
    const r=await fetch(api()+'/api/paper/trades',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});
    const out=await r.json();if(!r.ok)throw new Error(errText(out.detail||out));
    result.textContent='معامله آزمایشی با موفقیت ثبت شد. شناسه: '+out.id+' · وضعیت: باز · سفارش واقعی ارسال نشده است.';
@@ -1161,7 +1088,7 @@ render();
  }
  async function cycle(){
   if(busy)return;busy=true;start.disabled=true;
-  status.textContent='در حال بررسی هم‌زمان کریپتو، طلا و فارکس…';
+  status.textContent='در حال بررسی هم‌زمان BTC و ETH…';
   try{
    const h=await fetch(base()+'/api/health',{cache:'no-store'});
    if(!h.ok)throw new Error('سرور پاسخ نداد: HTTP '+h.status);
@@ -1212,13 +1139,13 @@ document.addEventListener('click', async (event) => {
  if(!out) return;
  const base=()=>((document.getElementById('apiBase')?.value||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\/+$/,''));
  btn.disabled=true;
- out.textContent='در حال اتصال به سرور و آماده‌سازی اسکن چهار بازار…';
+ out.textContent='در حال اتصال به سرور و آماده‌سازی اسکن رمزارزها…';
  try{
   const h=await fetch(base()+'/api/health',{cache:'no-store'});
   if(!h.ok) throw new Error('سرور پاسخ نداد: HTTP '+h.status);
   const health=await h.json();
   if(health.live_trading!==false) throw new Error('خاموش‌بودن معاملات زنده تأیید نشد؛ اسکن متوقف شد.');
-  out.textContent='اتصال امن برقرار شد؛ در حال تحلیل BTC، ETH، طلا و EUR/USD…';
+  out.textContent='اتصال امن برقرار شد؛ در حال تحلیل BTC و ETH…';
   const r=await fetch(base()+'/api/strategy/scan',{method:'POST',headers:hamrahHeaders({'Content-Type':'application/json'}),body:'{}'});
   const d=await r.json();
   if(!r.ok) throw new Error(d.detail?.message||d.detail||('HTTP '+r.status));
