@@ -1,29 +1,11 @@
 import unittest
-from unittest.mock import patch
 
-import worker
-from fastapi import HTTPException
+from market_selection import eligible_market_candidates
 
 
-class WorkerMarketSelectionSafetyTests(unittest.IsolatedAsyncioTestCase):
-    async def test_worker_selector_rejects_candidate_missing_hard_gate_evidence(self):
-        candidate = {
-            "scan_symbol": "BTCUSD",
-            "signal": "long",
-            "tradable": True,
-            "multi_agent": {"approved": True, "risk_gate": {"passed": True}},
-            # Missing multi_timeframe and data_quality must fail closed.
-        }
-        with patch.object(worker, "TOKEN", "test-worker-token"):
-            result = await worker.market_select(
-                worker.MarketSelectRequest(candidates=[candidate]),
-                authorization="Bearer test-worker-token",
-            )
-        self.assertIsNone(result["selected_symbol"])
-        self.assertEqual(result["eligible_count"], 0)
-
-    async def test_worker_selector_accepts_only_explicitly_approved_candidate_shape(self):
-        candidate = {
+class WorkerMarketSelectionSafetyTests(unittest.TestCase):
+    def candidate(self):
+        return {
             "scan_symbol": "BTCUSD",
             "signal": "long",
             "tradable": True,
@@ -31,14 +13,27 @@ class WorkerMarketSelectionSafetyTests(unittest.IsolatedAsyncioTestCase):
             "multi_timeframe": {"confirmed": True},
             "data_quality": {"valid": True},
         }
-        # A fully gated candidate is eligible; use a bad token to avoid invoking Ollama.
-        with patch.object(worker, "TOKEN", "test-worker-token"):
-            with self.assertRaises(HTTPException) as raised:
-                await worker.market_select(
-                    worker.MarketSelectRequest(candidates=[candidate]),
-                    authorization="Bearer wrong-token",
-                )
-        self.assertEqual(raised.exception.status_code, 401)
+
+    def test_missing_hard_gate_evidence_is_rejected(self):
+        candidate = self.candidate()
+        candidate.pop("multi_timeframe")
+        self.assertEqual(eligible_market_candidates([candidate]), [])
+
+    def test_all_hard_gates_must_explicitly_pass(self):
+        candidate = self.candidate()
+        self.assertEqual(eligible_market_candidates([candidate]), [candidate])
+
+    def test_malformed_nested_gate_data_fails_closed(self):
+        candidate = self.candidate()
+        candidate["multi_agent"]["risk_gate"] = "passed"
+        self.assertEqual(eligible_market_candidates([candidate]), [])
+
+    def test_non_tradable_or_wait_candidate_is_rejected(self):
+        candidate = self.candidate()
+        candidate["tradable"] = False
+        second = self.candidate()
+        second["signal"] = "wait"
+        self.assertEqual(eligible_market_candidates([candidate, second]), [])
 
 
 if __name__ == "__main__":
