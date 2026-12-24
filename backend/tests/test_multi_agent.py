@@ -52,6 +52,31 @@ class MultiAgentTests(unittest.TestCase):
         self.assertFalse(result["approved"])
         self.assertEqual(result["decision"],"wait")
         self.assertEqual(len(result["votes"]),8)
+
+    def test_unassessed_risk_is_not_displayed_as_zero_percent(self):
+        data = self.sample()
+        data.update({"signal": "wait", "side": None, "tradable": False,
+                     "size": 0, "risk_amount": 0})
+        result = evaluate_agents(data, 1.0, 1.0)
+        self.assertEqual(result["risk_gate"]["status"], "not_evaluated")
+        self.assertIsNone(result["risk_gate"]["risk_pct"])
+        self.assertIn("هنوز ارزیابی نشده", result["votes"][-2]["reason"])
+
+    def test_missing_volume_never_receives_a_directional_vote(self):
+        data = self.sample()
+        data["indicators"]["volume_available"] = False
+        result = evaluate_agents(data, 1.0, 1.0)
+        volume_vote = next(v for v in result["votes"] if v["agent"] == "volume")
+        self.assertEqual(volume_vote["decision"], "wait")
+        self.assertIn("داده حجم", volume_vote["reason"])
+
+    def test_missing_risk_amount_fails_when_directional_position_exists(self):
+        data = self.sample()
+        data["risk_amount"] = 0
+        result = evaluate_agents(data, 1.0, 1.0)
+        self.assertFalse(result["approved"])
+        self.assertEqual(result["risk_gate"]["status"], "failed")
+        self.assertEqual(result["risk_gate"]["reason"], "risk_amount_missing")
     def test_short_consensus_is_supported(self):
         data=self.sample()
         data.update({"signal":"short","side":"short","entry_reference":99.0,
