@@ -41,6 +41,7 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(login.status_code, 200, login.text)
         self.assertTrue(login.json()["authenticated"])
+        self.assertTrue(login.json()["session_token"])
         set_cookie = login.headers.get("set-cookie", "")
         self.assertIn(api.OWNER_SESSION_COOKIE, set_cookie)
         self.assertIn("httponly", set_cookie.lower())
@@ -54,6 +55,44 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
 
         protected = await self.client.get("/api/owner/memory")
         self.assertEqual(protected.status_code, 200, protected.text)
+
+    async def test_tab_session_header_survives_cookie_unavailability_and_authenticates_api(self):
+        login = await self.client.post(
+            "/api/auth/session",
+            headers={"X-Hamrah-Token": "session-test-owner-key"},
+        )
+        self.assertEqual(login.status_code, 200, login.text)
+        token = login.json()["session_token"]
+        # Simulate a browser that does not send the cross-site cookie.
+        self.client.cookies.clear()
+        self.client.cookies.set(api.OWNER_SESSION_COOKIE, "stale-invalid-cookie", domain="api.example", path="/")
+        headers = {"X-Hamrah-Session": token}
+        status = await self.client.get("/api/auth/session", headers=headers)
+        self.assertEqual(status.status_code, 200, status.text)
+        protected = await self.client.get("/api/owner/memory", headers=headers)
+        self.assertEqual(protected.status_code, 200, protected.text)
+
+        rejected = await self.client.post(
+            "/api/owner/memory",
+            json={"category": "note", "title": "blocked", "content": "no origin"},
+            headers=headers,
+        )
+        self.assertEqual(rejected.status_code, 403)
+
+        accepted = await self.client.post(
+            "/api/owner/memory",
+            json={"category": "note", "title": "allowed", "content": "origin checked"},
+            headers={**headers, "Origin": "https://dashboard.example"},
+        )
+        self.assertEqual(accepted.status_code, 200, accepted.text)
+
+        logout = await self.client.delete(
+            "/api/auth/session",
+            headers={**headers, "Origin": "https://dashboard.example"},
+        )
+        self.assertEqual(logout.status_code, 200, logout.text)
+        expired = await self.client.get("/api/auth/session", headers=headers)
+        self.assertEqual(expired.status_code, 401)
 
     async def test_public_market_candles_get_bypasses_owner_auth_only_for_get(self):
         # An invalid symbol is rejected by route validation before any provider call.

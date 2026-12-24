@@ -53,7 +53,7 @@ CORS_ORIGINS = [x.strip() for x in os.getenv(
 app = FastAPI(title="HAMRAH AI TRADER API", version=APP_VERSION,
               description="Market data and simulated paper trading only. No live order execution.")
 app.add_middleware(
-    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Research-Token"]
+    CORSMiddleware, allow_origins=CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "DELETE", "OPTIONS"], allow_headers=["Content-Type", "X-Hamrah-Token", "X-Hamrah-Session", "X-Research-Token"]
 )
 
 OWNER_SESSION_COOKIE = "__Host-hamrah_owner_session"
@@ -97,8 +97,9 @@ async def owner_only_api(request, call_next):
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
         supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
         cookie_session = request.cookies.get(OWNER_SESSION_COOKIE)
+        header_session = (request.headers.get("X-Hamrah-Session") or "").strip()
         header_ok = bool(expected and supplied and secrets.compare_digest(supplied, expected))
-        session_ok = _valid_owner_session(cookie_session)
+        session_ok = _valid_owner_session(cookie_session) or _valid_owner_session(header_session)
         if not expected:
             from fastapi.responses import JSONResponse
             return JSONResponse(status_code=503, content={"detail": "HAMRAH owner access is not configured on the server."})
@@ -407,7 +408,12 @@ def create_owner_session(x_hamrah_token: str | None = Header(default=None)):
             (_session_digest(token), now.isoformat(), expires.isoformat())
         )
     from fastapi.responses import JSONResponse
-    response = JSONResponse({"authenticated": True, "expires_at": expires.isoformat()})
+    response = JSONResponse({
+        "authenticated": True, "expires_at": expires.isoformat(),
+        # Opaque short-lived bearer for same-tab reloads if cross-site cookies
+        # are unavailable. The dashboard stores it in tab-scoped sessionStorage.
+        "session_token": token,
+    })
     response.set_cookie(
         OWNER_SESSION_COOKIE, token, max_age=OWNER_SESSION_HOURS * 3600,
         httponly=True, secure=True, samesite="none", path="/"
@@ -419,16 +425,24 @@ def create_owner_session(x_hamrah_token: str | None = Header(default=None)):
 
 
 @app.get("/api/auth/session")
-def read_owner_session(request: Request):
-    token = request.cookies.get(OWNER_SESSION_COOKIE)
+def read_owner_session(
+    request: Request,
+    x_hamrah_session: str | None = Header(default=None),
+):
+    cookie_token = request.cookies.get(OWNER_SESSION_COOKIE)
+    token = cookie_token if _valid_owner_session(cookie_token) else x_hamrah_session
     if not _valid_owner_session(token):
         raise HTTPException(401, "Owner session is missing, expired, or revoked.")
     return {"authenticated": True, "expires_in_hours": OWNER_SESSION_HOURS}
 
 
 @app.delete("/api/auth/session")
-def revoke_owner_session(request: Request):
-    token = request.cookies.get(OWNER_SESSION_COOKIE)
+def revoke_owner_session(
+    request: Request,
+    x_hamrah_session: str | None = Header(default=None),
+):
+    cookie_token = request.cookies.get(OWNER_SESSION_COOKIE)
+    token = cookie_token if _valid_owner_session(cookie_token) else x_hamrah_session
     if token and not _origin_allowed(request):
         raise HTTPException(403, "Cross-site owner logout rejected.")
     if token:
