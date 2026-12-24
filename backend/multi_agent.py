@@ -43,6 +43,11 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
     volume_vote = macd_vote if volume_available and volume >= 0.8 else "wait"
     structure = "long" if long_score >= 4 and long_score > short_score else ("short" if short_score >= 4 and short_score > long_score else "wait")
     volatility = side if atr > 0 and side in ("long","short") else "wait"
+    volatility_reason = (
+        f"ATR14={atr:.8g}؛ برای سنجش فاصله حد ضرر معتبر است."
+        if atr > 0 and side in ("long", "short")
+        else f"ATR14={atr:.8g}؛ بدون نامزد جهت‌دار، فاصله ریسک قابل تعیین نیست."
+    )
     directional = [trend,momentum,macd_vote,volume_vote,structure,volatility]
     long_votes, short_votes = directional.count("long"), directional.count("short")
     candidate = "long" if long_votes > short_votes else ("short" if short_votes > long_votes else "wait")
@@ -79,7 +84,7 @@ def evaluate_agents(result: dict[str, Any], balance: float, max_risk_pct: float)
               f"نسبت حجم={volume:.3f}؛ حداقل 0.8 لازم است." if volume_available
               else "داده حجم کافی برای محاسبه نسبت حجم وجود ندارد؛ این عامل رأی انتظار می‌دهد."),
         _vote("structure",structure,f"امتیاز ساختار: long={long_score}, short={short_score}."),
-        _vote("volatility",volatility,f"ATR14={atr:.8g}؛ ATR مثبت برای سنجش فاصله لازم است."),
+        _vote("volatility",volatility,volatility_reason),
         _vote("risk",candidate if risk_ok else "wait",
               f"ریسک {risk_pct:.4f}% در برابر سقف {max_risk_pct:.2f}%." if risk_pct is not None
               else "دروازه ریسک هنوز ارزیابی نشده؛ نامزد جهت‌دار و اندازه موقعیت معتبر وجود ندارد.",2.0),
