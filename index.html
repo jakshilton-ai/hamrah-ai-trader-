@@ -457,7 +457,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
  <div class="row"><strong>نمودار کندل زنده</strong><span id="chartState" class="gold">آماده دریافت داده</span></div>
  <div class="row">
   <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option></select></div>
-  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="1s" selected>۱ ثانیه · زنده</option><option value="5s">۵ ثانیه</option><option value="15s">۱۵ ثانیه</option><option value="30s">۳۰ ثانیه</option><option value="1m">۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
+  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="1m" selected>۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="30m">۳۰ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
  </div>
  <button id="loadChart" class="secondary">دریافت / به‌روزرسانی نمودار</button>
  <div style="margin-top:12px;background:#091625;border:1px solid var(--line);border-radius:12px;padding:8px">
@@ -467,7 +467,7 @@ body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;back
 </section>
 <section class="card" id="multiMarketPanel" style="margin-top:12px">
  <div class="row"><strong>مرکز چندنموداری بازارها</strong><span id="multiMarketState" class="green">آماده پایش</span></div>
- <div class="muted" style="font-size:11px;margin:5px 0 12px">قیمت‌ها هر ۱۵ ثانیه و نمودارهای کریپتو هر ۳۰ ثانیه و فلزات/فارکس هر ۶۰ ثانیه تازه‌سازی می‌شوند؛ محدودیت منبع داده رعایت می‌شود.</div>
+ <div class="muted" style="font-size:11px;margin:5px 0 12px">قیمت رمزارزها هر ۱۵ ثانیه و نمودارها هر ۳۰ ثانیه تازه‌سازی می‌شوند؛ محدودیت منبع داده رعایت می‌شود.</div>
  <div id="multiMarketQuotes" class="markets"></div>
  <h4 class="section-title">نمودارهای رمزارز</h4><div id="cryptoCharts" class="multi-chart-grid"></div>
  <small class="muted">منبع داده قیمت و کندل: Kraken. بازارهای طلا، فلزات و فارکس فعلاً غیرفعال‌اند و کد آن‌ها در مخزن نگهداری می‌شود.</small>
