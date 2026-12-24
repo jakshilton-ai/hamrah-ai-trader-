@@ -383,7 +383,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
  <div class="row"><strong>نمودار کندل زنده</strong><span id="chartState" class="gold">آماده دریافت داده</span></div>
  <div class="row">
   <div><label for="chartSymbol">نماد</label><select id="chartSymbol"><option value="BTCUSD">BTC/USD</option><option value="ETHUSD">ETH/USD</option><option value="SOLUSD">SOL/USD</option><option value="XRPUSD">XRP/USD</option></select></div>
-  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="1m" selected>۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="30m">۳۰ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
+  <div><label for="chartInterval">بازه زمانی</label><select id="chartInterval"><option value="2s" selected>۲ ثانیه زنده</option><option value="1s">۱ ثانیه زنده</option><option value="1m">۱ دقیقه</option><option value="5m">۵ دقیقه</option><option value="15m">۱۵ دقیقه</option><option value="30m">۳۰ دقیقه</option><option value="1h">۱ ساعت</option><option value="4h">۴ ساعت</option><option value="1d">روزانه</option></select></div>
  </div>
  <button id="loadChart" class="secondary">دریافت / به‌روزرسانی نمودار</button>
  <div style="margin-top:12px;background:#091625;border:1px solid var(--line);border-radius:12px;padding:8px">
@@ -828,7 +828,7 @@ $('runKronos').addEventListener('click',async()=>{
  }catch(e){$('kronosReply').textContent='خطا: '+String(e.message||e)}
 });
 let hamrahLiveSocket=null,hamrahLiveCandles=[],hamrahLiveBucket=0,hamrahLiveSeconds=1,hamrahLiveSymbol='';
-const hamrahKrakenSymbols={BTCUSD:'BTC/USD',ETHUSD:'ETH/USD'};
+const hamrahKrakenSymbols={BTCUSD:'BTC/USD',ETHUSD:'ETH/USD',SOLUSD:'SOL/USD',XRPUSD:'XRP/USD'};
 function stopHamrahLiveSocket(){
  if(hamrahLiveSocket){const old=hamrahLiveSocket;hamrahLiveSocket=null;try{old.close()}catch(_){}}
 }
@@ -865,7 +865,7 @@ function connectHamrahLiveChart(symbol,seconds){
 }
 async function loadChart(){
  const base=apiBase(),symbol=$('chartSymbol').value,interval=$('chartInterval').value;
- const secondsMap={'1s':1,'5s':5,'15s':15,'30s':30};
+ const secondsMap={'1s':1,'2s':2,'5s':5,'15s':15,'30s':30};
  if(secondsMap[interval]){connectHamrahLiveChart(symbol,secondsMap[interval]);return}
  stopHamrahLiveSocket();
  if(!base){$('chartState').textContent='ابتدا نشانی API را تنظیم کن';return}
@@ -902,7 +902,7 @@ function drawCandles(candles){
  ctx.stroke();
  ctx.fillStyle='#91a4bd';ctx.textAlign='center';ctx.fillText('قدیمی‌تر',pad.l+25,h-5);ctx.fillText('جدیدتر',w-pad.r-25,h-5);
 }
-$('loadChart').addEventListener('click',loadChart);
+$('loadChart').addEventListener('click',loadChart);$('chartInterval').addEventListener('change',loadChart);$('chartSymbol').addEventListener('change',loadChart);
 if(apiInput.value)loadChart();
 window.addEventListener('resize',()=>{if(window.__hamrahCandles)drawCandles(window.__hamrahCandles)});
 const originalDrawCandles=drawCandles;
