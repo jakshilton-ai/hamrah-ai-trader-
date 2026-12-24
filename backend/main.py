@@ -359,7 +359,8 @@ class RiskRequest(APIInputModel):
 class PaperTradeRequest(RiskRequest):
     # Non-crypto markets remain in the repository but are disabled in this release.
     market: Literal["Crypto"]
-    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD"]
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD", "DOGEUSD", "LTCUSD",
+                    "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD", "LTC/USD"]
     side: Literal["long", "short"]
     take_profit: float | None = Field(default=None, gt=0)
     auto_manage: bool = True
@@ -1318,7 +1319,7 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
 
 @app.post("/api/strategy/scan")
 async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
-    """Compare four markets; optional Chronos-3 + Ollama rank only risk-approved setups."""
+    """Compare BTC and ETH; optional Chronos-3 + Ollama rank only risk-approved setups."""
     authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
