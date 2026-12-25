@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from backtesting import run_ema_holdout_backtest, run_ema_walk_forward_backtest
+from autonomous_research import run_autonomous_ema_research
 from historical_market_data import fetch_coinbase_history, aggregate_hourly_to_four_hour
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
@@ -420,6 +421,14 @@ class BacktestRequest(APIInputModel):
     fee_bps: float = Field(default=10.0, ge=0, le=100)
     slippage_bps: float = Field(default=5.0, ge=0, le=100)
     max_hold_bars: int = Field(default=48, ge=1, le=500)
+
+
+class AutonomousResearchRequest(APIInputModel):
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
+    interval: Literal["1h", "4h", "1d"] = "1h"
+    fee_bps: float = Field(default=10.0, ge=0, le=100)
+    slippage_bps: float = Field(default=5.0, ge=0, le=100)
+    training_fraction: float = Field(default=0.70, ge=0.60, le=0.80)
 
 
 class HistorySyncRequest(APIInputModel):
@@ -1523,6 +1532,56 @@ async def research_walk_forward(
         "symbol": payload.symbol, "interval": payload.interval,
         "data_source": data_source, "data_quality": quality,
         "history_mode": history_mode, "historical_candle_count": len(candles),
+    })
+    return result
+
+
+@app.post("/api/research/autonomous")
+async def autonomous_market_research(
+    payload: AutonomousResearchRequest,
+    x_hamrah_token: str | None = Header(default=None)
+):
+    """Owner-only regime-aware candidate research; never changes strategy or creates orders."""
+    authorize_dashboard(x_hamrah_token)
+    with db() as con:
+        stored_rows = con.execute(
+            """SELECT candle_time,open,high,low,close,volume
+               FROM historical_market_candles
+               WHERE symbol=? AND interval=? ORDER BY candle_time ASC""",
+            (payload.symbol, payload.interval)
+        ).fetchall()
+
+    if len(stored_rows) >= 300:
+        candles = [{
+            "timestamp": row["candle_time"], "open": float(row["open"]),
+            "high": float(row["high"]), "low": float(row["low"]),
+            "close": float(row["close"]), "volume": float(row["volume"])
+        } for row in stored_rows]
+        from market_quality import assess_candle_quality
+        quality = assess_candle_quality(candles, payload.interval)
+        data_source = "HAMRAH persistent historical candle store"
+        history_mode = "persistent"
+    else:
+        candles_result = await market_klines(payload.symbol, payload.interval, 512)
+        candles = candles_result["candles"]
+        quality = candles_result.get("quality") or {}
+        data_source = candles_result["source"]
+        history_mode = "recent_provider_fallback"
+
+    if not quality.get("valid"):
+        raise HTTPException(422, "Autonomous research blocked by market data quality gate.")
+    try:
+        result = run_autonomous_ema_research(
+            candles, symbol=payload.symbol, interval=payload.interval,
+            fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
+            training_fraction=payload.training_fraction,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result.update({
+        "data_source": data_source, "data_quality": quality,
+        "history_mode": history_mode, "historical_candle_count": len(candles),
+        "research_only": True,
     })
     return result
 
