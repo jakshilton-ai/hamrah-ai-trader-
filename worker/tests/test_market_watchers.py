@@ -1109,6 +1109,68 @@ class TraderIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
             mw.STATUS.update(original_status)
 
 
+
+class ExecutionBookWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_collects_only_btc_and_eth_and_checks_read_only_policy(self):
+        class FakeResponse:
+            status_code = 200
+            def __init__(self, symbol):
+                self.symbol = symbol
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "symbol": self.symbol, "storage": "research_only",
+                    "usable_for_execution_decision": False,
+                    "stored": True, "observed_at": "2026-12-25T10:00:00+00:00",
+                    "bid_levels": 50, "ask_levels": 50,
+                }
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, params, headers):
+                self.calls.append((url, params, headers))
+                return FakeResponse(params["symbol"])
+
+        fake = FakeClient()
+        with patch.object(mw, "TOKEN", "test-worker-token"), \
+             patch.object(mw, "API_BASE", "https://api.example"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=fake):
+            result = await mw.execution_book_collection_cycle()
+
+        self.assertEqual([call[1]["symbol"] for call in fake.calls], ["BTCUSD", "ETHUSD"])
+        self.assertTrue(all(call[2]["X-Research-Token"] == "test-worker-token" for call in fake.calls))
+        self.assertEqual(result["mode"], "read_only_shadow_collection")
+        self.assertFalse(result["usable_for_execution_decision"])
+        self.assertEqual(len(result["snapshots"]), 2)
+
+    async def test_cycle_rejects_any_response_claiming_trading_eligibility(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"symbol": "BTCUSD", "storage": "research_only",
+                        "usable_for_execution_decision": True}
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "test-worker-token"), \
+             patch.object(mw, "API_BASE", "https://api.example"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+            with self.assertRaisesRegex(RuntimeError, "read-only execution policy"):
+                await mw.execution_book_collection_cycle()
+
+
 if __name__ == "__main__":
     unittest.main()
 
