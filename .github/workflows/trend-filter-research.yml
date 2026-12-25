@@ -1,4 +1,4 @@
-name: Trend filter and portfolio tie-break sensitivity research
+name: Portfolio tie-break sensitivity and bankruptcy-safe research
 
 on:
   pull_request:
