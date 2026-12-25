@@ -95,7 +95,16 @@ async def owner_only_api(request, call_next):
     """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
     path = request.url.path
     public_market_data_get = path == "/api/markets/klines" and request.method == "GET"
-    if path.startswith("/api/") and path not in (
+    worker_execution_collection = (
+        path == "/api/research/execution-quality/collect" and request.method == "POST"
+    )
+    worker_token = os.getenv("AI_WORKER_TOKEN", "").strip()
+    research_token = (request.headers.get("X-Research-Token") or "").strip()
+    trusted_worker_collection = bool(
+        worker_execution_collection and worker_token and research_token
+        and secrets.compare_digest(research_token, worker_token)
+    )
+    if path.startswith("/api/") and not trusted_worker_collection and path not in (
         "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/auth/session"
     ) and not public_market_data_get and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
@@ -753,9 +762,11 @@ async def markets():
 async def collect_execution_order_book(
     symbol: str = "BTCUSD",
     x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
 ):
-    """Owner-triggered public L2 collection; research storage only, never trading."""
-    authorize_dashboard(x_hamrah_token)
+    """Owner/worker-triggered public L2 collection; research storage only, never trading."""
+    if not (x_research_token and os.getenv("AI_WORKER_TOKEN", "").strip() and secrets.compare_digest(x_research_token, os.getenv("AI_WORKER_TOKEN", "").strip())):
+        authorize_dashboard(x_hamrah_token)
     normalized = symbol.strip().upper()
     if normalized not in EXECUTION_BOOK_PRODUCTS:
         raise HTTPException(422, "Only BTCUSD and ETHUSD order books are enabled.")
