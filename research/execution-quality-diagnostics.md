@@ -14,8 +14,10 @@
 ## Safety boundary
 
 The collector has no API key, account, wallet, signing, order, or trade endpoint.
-It does not connect to strategy signals or Paper Trading. Collection is an
-explicit owner-triggered action, not a background polling loop. Stored snapshots
+It does not connect to strategy signals or Paper Trading. Collection is scheduled
+by the existing worker watcher (default 300 seconds; minimum 120 seconds), with
+two sequential requests per cycle. It runs only while the worker and watchers
+are online. Stored snapshots
 are observational samples, not continuous or complete historical order-book
 reconstruction. The calculator continues to set
 `usable_for_execution_decision=false`.
@@ -27,8 +29,9 @@ reconstruction. The calculator continues to set
 - `GET /api/research/execution-quality/snapshots?symbol=BTCUSD&limit=20`
 - `GET /api/research/execution-quality/summary?symbol=BTCUSD&limit=100`
 
-All routes require the existing owner dashboard authentication. Collection
-accepts only BTCUSD/ETHUSD. Snapshot timestamps identify local receipt time,
+The collection route accepts either the owner dashboard token or the existing
+research-worker token. Snapshot history and summary routes require owner
+authentication. Collection accepts only BTCUSD/ETHUSD. Snapshot timestamps identify local receipt time,
 not an exchange event timestamp. Duplicate payloads with the same symbol and
 receipt timestamp are ignored by a unique fingerprint.
 
