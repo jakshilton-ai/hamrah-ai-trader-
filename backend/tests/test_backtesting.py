@@ -123,6 +123,26 @@ class BacktestTests(unittest.TestCase):
         self.assertTrue(all(t["bars_held"] >= 1 for t in result["trades"]))
         self.assertTrue(all(t["exit_index"] > t["entry_index"] for t in result["trades"]))
 
+
+    def test_trend_filter_is_opt_in_and_reports_rule(self):
+        rows=self.candles(400)
+        baseline=run_ema_walk_forward_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        filtered=run_ema_walk_forward_backtest(
+            rows,fast=8,slow=30,fee_bps=8,slippage_bps=4,
+            trend_filter=True,trend_lookback=10
+        )
+        self.assertEqual(baseline["engine"],"HAMRAH-EMA-EXPANDING-WALK-FORWARD-v1")
+        self.assertEqual(filtered["engine"],"HAMRAH-EMA-TREND-FILTER-WALK-FORWARD-v1")
+        self.assertTrue(filtered["assumptions"]["trend_filter"])
+        self.assertEqual(filtered["assumptions"]["trend_lookback_bars"],10)
+        self.assertIn("past candles only",filtered["assumptions"]["trend_filter_rule"])
+        self.assertTrue(all(t["bars_held"] >= 1 for t in filtered["trades"]))
+
+    def test_trend_filter_rejects_invalid_lookback(self):
+        with self.assertRaises(ValueError):
+            run_ema_walk_forward_backtest(self.candles(400),fast=8,slow=30,
+                                          trend_filter=True,trend_lookback=1)
+
     def test_walk_forward_rejects_short_fold_or_training_window(self):
         with self.assertRaises(ValueError):
             run_ema_walk_forward_backtest(self.candles(180),fast=8,slow=30)
