@@ -30,7 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
-from backtesting import run_ema_holdout_backtest
+from backtesting import run_ema_holdout_backtest, run_ema_walk_forward_backtest
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
@@ -1221,6 +1221,32 @@ async def research_backtest(
     result.update({"symbol": payload.symbol, "interval": payload.interval,
                    "data_source": candles_result["source"],
                    "data_quality": quality})
+    return result
+
+
+@app.post("/api/research/walk-forward")
+async def research_walk_forward(
+    payload: BacktestRequest,
+    x_hamrah_token: str | None = Header(default=None)
+):
+    """Owner-only expanding-window research; never creates paper or live orders."""
+    authorize_dashboard(x_hamrah_token)
+    if payload.fast_ema >= payload.slow_ema:
+        raise HTTPException(422, "fast_ema must be lower than slow_ema.")
+    candles_result = await market_klines(payload.symbol, payload.interval, 512)
+    quality = candles_result.get("quality") or {}
+    if not quality.get("valid"):
+        raise HTTPException(422, "Walk-forward blocked by market data quality gate.")
+    try:
+        result = run_ema_walk_forward_backtest(
+            candles_result["candles"], fast=payload.fast_ema, slow=payload.slow_ema,
+            fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
+            max_hold_bars=payload.max_hold_bars, folds=4, initial_train_fraction=0.40,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result.update({"symbol": payload.symbol, "interval": payload.interval,
+                   "data_source": candles_result["source"], "data_quality": quality})
     return result
 
 
