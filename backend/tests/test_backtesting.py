@@ -173,6 +173,21 @@ class BacktestTests(unittest.TestCase):
         with_future = run_ema_backtest(base, higher_timeframe_candles=htf + future, **kwargs)
         self.assertEqual(original["trades"], with_future["trades"])
 
+    def test_short_financing_cost_is_applied_only_to_short_trades(self):
+        rows = self.candles(400)
+        baseline = run_ema_backtest(rows, fast=8, slow=30)
+        financed = run_ema_backtest(
+            rows, fast=8, slow=30, short_financing_bps_per_bar=0.1
+        )
+        for plain, charged in zip(baseline["trades"], financed["trades"]):
+            if plain["side"] == "short":
+                self.assertLessEqual(charged["net_return_pct"], plain["net_return_pct"])
+                self.assertGreaterEqual(charged["short_financing_cost_pct"], 0)
+            else:
+                self.assertEqual(charged["net_return_pct"], plain["net_return_pct"])
+                self.assertEqual(charged["short_financing_cost_pct"], 0.0)
+        self.assertTrue(financed["assumptions"]["short_costs_included"])
+
     def test_higher_timeframe_rejects_non_chronological_data(self):
         rows = self.candles(400)
         htf = [{"timestamp":"2024-01-02T00:00:00+00:00","close":100},
