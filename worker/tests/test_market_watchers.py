@@ -1227,6 +1227,39 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
 
 
 class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_reports_symbol_timeframe_and_api_detail_for_422(self):
+        class FakeResponse:
+            status_code = 422
+            text = '{"detail":"latest candle is stale"}'
+            def raise_for_status(self):
+                request = mw.httpx.Request(
+                    "POST", "https://api.example.test/api/research/autonomous"
+                )
+                response = mw.httpx.Response(
+                    422, request=request, text=self.text
+                )
+                raise mw.httpx.HTTPStatusError(
+                    "Unprocessable Entity", request=request, response=response
+                )
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, json, headers):
+                return FakeResponse()
+
+        with patch.object(mw, "TOKEN", "worker-test-token"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                r"BTCUSD/1h.*HTTP 422.*latest candle is stale",
+            ):
+                await mw.autonomous_research_cycle()
+
+
     async def test_cycle_checks_six_market_timeframes_and_persists_research_only(self):
         class FakeResponse:
             status_code = 200
