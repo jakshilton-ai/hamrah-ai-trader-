@@ -14,6 +14,8 @@ def _timestamp_epoch(value) -> int:
     parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
     if parsed.tzinfo is None:
         raise ValueError("timestamp must include a timezone")
+    if parsed.microsecond:
+        raise ValueError("timestamp must not include fractional seconds")
     return int(parsed.astimezone(timezone.utc).timestamp())
 
 
@@ -40,8 +42,13 @@ def assess_candle_quality(
         raise ValueError("now_epoch must be a non-negative integer")
     if isinstance(min_candles, bool) or not isinstance(min_candles, int) or min_candles < 1:
         raise ValueError("min_candles must be a positive integer")
-    if not math.isfinite(min_coverage_pct) or not 0 <= min_coverage_pct <= 100:
-        raise ValueError("min_coverage_pct must be between 0 and 100")
+    if (
+        isinstance(min_coverage_pct, bool)
+        or not isinstance(min_coverage_pct, (int, float))
+        or not math.isfinite(min_coverage_pct)
+        or not 0 <= min_coverage_pct <= 100
+    ):
+        raise ValueError("min_coverage_pct must be a finite number between 0 and 100")
     if isinstance(max_missing_intervals, bool) or not isinstance(max_missing_intervals, int) or max_missing_intervals < 0:
         raise ValueError("max_missing_intervals must be a non-negative integer")
     if isinstance(max_staleness_intervals, bool) or not isinstance(max_staleness_intervals, int) or max_staleness_intervals < 0:
@@ -61,7 +68,10 @@ def assess_candle_quality(
             stamp = _timestamp_epoch(row.get("timestamp"))
             if stamp % interval_seconds:
                 raise ValueError("timestamp is not aligned to interval")
-            values = [float(row[key]) for key in ("open", "high", "low", "close", "volume")]
+            raw_values = [row[key] for key in ("open", "high", "low", "close", "volume")]
+            if any(isinstance(value, bool) for value in raw_values):
+                raise ValueError("OHLCV values must be numeric, not boolean")
+            values = [float(value) for value in raw_values]
             opened, high, low, close, volume = values
             if not all(math.isfinite(value) for value in values):
                 raise ValueError("OHLCV values must be finite")
