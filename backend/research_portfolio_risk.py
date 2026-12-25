@@ -34,6 +34,7 @@ def summarize_permutations(results):
         "best_drawdown_pct": round(min(drawdowns), 4),
         "median_trade_count": statistics.median(counts),
         "trade_count_range": [min(counts), max(counts)],
+        "bankrupt_permutations": sum(1 for item in results if item["bankrupt"]),
         "alphabetical_order_result": next(
             item for item in results if item["tie_break_order"] == sorted(results[0]["tie_break_order"])
         ),
