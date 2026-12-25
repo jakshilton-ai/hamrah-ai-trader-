@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from contextlib import contextmanager
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import main as api
