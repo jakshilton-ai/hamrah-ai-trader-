@@ -1237,7 +1237,8 @@ async def research_backtest(
         result = run_ema_holdout_backtest(
             candles_result["candles"], fast=payload.fast_ema, slow=payload.slow_ema,
             fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
-            max_hold_bars=payload.max_hold_bars
+            max_hold_bars=payload.max_hold_bars,
+            trend_filter=payload.trend_filter, trend_lookback=payload.trend_lookback,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
