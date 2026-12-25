@@ -1670,7 +1670,7 @@ async def autonomous_research_cycle() -> dict:
                     "autonomous_research", symbol, timeframe,
                     str(result.get("regime", {}).get("regime")),
                     str(result.get("historical_candle_count")),
-                    str(result.get("holdout_result", {}).get("metrics", {})),
+                    str((result.get("holdout_result") or {}).get("metrics", {})),
                 )
                 summary = (
                     f"Autonomous research {symbol}/{timeframe}: "
