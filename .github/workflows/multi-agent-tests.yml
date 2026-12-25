@@ -2,15 +2,10 @@ name: Multi-agent research tests
 
 on:
   pull_request:
-    paths:
-      - "backend/**"
-      - "worker/**"
-      - ".github/workflows/multi-agent-tests.yml"
-  push:
     branches: [main]
-    paths:
-      - "backend/**"
-      - "worker/**"
+  push:
+    branches: [main, "feat/**"]
+  workflow_dispatch:
 
 jobs:
   test:
