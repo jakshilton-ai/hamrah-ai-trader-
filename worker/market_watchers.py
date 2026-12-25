@@ -26,6 +26,7 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 MARKET_INTERVAL = max(30, int(os.getenv("MARKET_WATCH_INTERVAL_SECONDS", "60")))
 TRADER_INTERVAL = max(120, int(os.getenv("TRADER_WATCH_INTERVAL_SECONDS", "300")))
+EXECUTION_BOOK_INTERVAL = max(120, int(os.getenv("EXECUTION_BOOK_WATCH_INTERVAL_SECONDS", "300")))
 DEFAULT_TRADERS = (
     "Michael Saylor,Arthur Hayes,Peter Brandt,Raoul Pal,"
     "Changpeng Zhao,CZ,Cathie Wood"
@@ -62,6 +63,10 @@ STATUS = {
     "last_error": None,
     "market_last_error": None,
     "trader_last_error": None,
+    "execution_book_agent": "stopped",
+    "execution_book_last_run": None,
+    "execution_book_last_result": None,
+    "execution_book_last_error": None,
     "ollama_model": OLLAMA_MODEL,
     "ollama_last_error": None,
     "ollama_last_duration_seconds": None,
@@ -94,6 +99,15 @@ def _now() -> str:
 
 def _fingerprint(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _market_metrics_signature(snap: dict) -> str:
+    payload = {
+        key: value for key, value in snap.items()
+        if key not in ("last_candle", "previous_candle", "source")
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def candle_metrics(candles: list[dict], timeframe: str | None = None, symbol: str | None = None) -> dict:
@@ -824,33 +838,48 @@ async def _load_owner_context() -> str:
         return _OWNER_CONTEXT_CACHE
     if not TOKEN or not API_BASE:
         return _OWNER_CONTEXT_CACHE
-    try:
-        async with httpx.AsyncClient(
-            timeout=httpx.Timeout(8.0, connect=3.0), trust_env=False
-        ) as client:
-            response = await client.get(
-                f"{API_BASE}/api/research/owner-context",
-                headers={"X-Research-Token": TOKEN},
-            )
-            response.raise_for_status()
-            payload = response.json()
-        items = payload.get("items", [])
-        if not isinstance(items, list):
-            raise ValueError("Owner context response did not contain an item list.")
-        lines = []
-        for item in items[:20]:
-            if not isinstance(item, dict):
-                continue
-            category = str(item.get("category", ""))[:24]
-            title = str(item.get("title", ""))[:100]
-            content = str(item.get("content", ""))[:1000]
-            if title and content:
-                lines.append(f"- [{category}] {title}: {content}")
-        _OWNER_CONTEXT_CACHE = "\n".join(lines)[:12000]
-        _OWNER_CONTEXT_CACHE_AT = now
-    except Exception as exc:
-        STATUS["owner_context_last_error"] = f"{type(exc).__name__}: {str(exc)[:180]}"
-        # Do not discard a previously valid context on a transient API failure.
+
+    last_error = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(
+                timeout=httpx.Timeout(20.0, connect=8.0),
+                trust_env=True,
+            ) as client:
+                response = await client.get(
+                    f"{API_BASE}/api/research/owner-context",
+                    headers={"X-Research-Token": TOKEN},
+                )
+                response.raise_for_status()
+                payload = response.json()
+
+            items = payload.get("items", [])
+            if not isinstance(items, list):
+                raise ValueError("Owner context response did not contain an item list.")
+
+            lines = []
+            for item in items[:20]:
+                if not isinstance(item, dict):
+                    continue
+                category = str(item.get("category", ""))[:24]
+                title = str(item.get("title", ""))[:100]
+                content = str(item.get("content", ""))[:1000]
+                if title and content:
+                    lines.append(f"- [{category}] {title}: {content}")
+
+            _OWNER_CONTEXT_CACHE = "\n".join(lines)[:12000]
+            _OWNER_CONTEXT_CACHE_AT = time.monotonic()
+            STATUS["owner_context_last_error"] = None
+            return _OWNER_CONTEXT_CACHE
+
+        except Exception as exc:
+            last_error = exc
+            if attempt == 0:
+                await asyncio.sleep(1.5)
+
+    STATUS["owner_context_last_error"] = (
+        f"{type(last_error).__name__}: {str(last_error)[:180]}"
+    )
     return _OWNER_CONTEXT_CACHE
 
 
@@ -897,6 +926,9 @@ async def _ollama_json(system: str, prompt: str, diagnostic_prefix: str = '', ti
         STATUS[duration_key] = round(time.perf_counter() - started, 3)
 
 
+_PERSIST_CLIENT: httpx.AsyncClient | None = None
+
+
 async def _persist(observation: dict) -> bool:
     if not TOKEN:
         raise RuntimeError("HAMRAH_WORKER_TOKEN is not configured.")
@@ -904,15 +936,27 @@ async def _persist(observation: dict) -> bool:
     last_error = None
     for attempt in range(3):
         try:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            client = _PERSIST_CLIENT
+            if client is None:
+                async with httpx.AsyncClient(
+                    timeout=httpx.Timeout(30.0, connect=8.0),
+                    trust_env=True,
+                ) as temporary_client:
+                    response = await temporary_client.post(
+                        f"{API_BASE}/api/research/observations",
+                        json=observation,
+                        headers={"X-Research-Token": TOKEN},
+                    )
+            else:
                 response = await client.post(
                     f"{API_BASE}/api/research/observations",
                     json=observation,
                     headers={"X-Research-Token": TOKEN},
                 )
-                response.raise_for_status()
-                payload = response.json()
-                return bool(payload.get("stored"))
+
+            response.raise_for_status()
+            payload = response.json()
+            return bool(payload.get("stored"))
 
         except httpx.HTTPStatusError as exc:
             last_error = exc
@@ -989,7 +1033,6 @@ async def market_intelligence_cycle() -> dict:
         raise RuntimeError("No market candle snapshots were available.")
 
     # Persist deterministic market data before calling Ollama.
-    bucket = str(int(datetime.now(timezone.utc).timestamp() // 300))
     stored = 0
     for snap in snapshots:
         symbol, timeframe = snap["symbol"], snap["timeframe"]
@@ -1013,7 +1056,7 @@ async def market_intelligence_cycle() -> dict:
             "source_url": None,
             "observation_type": "candle_volatility_snapshot",
             "summary": summary,
-            "fingerprint": _fingerprint("market", symbol, timeframe, candle_time, bucket),
+            "fingerprint": _fingerprint("market", symbol, timeframe, candle_time, _market_metrics_signature(snap)),
             "data": {
                 **snap,
                 "ai_model": None,
@@ -1029,25 +1072,18 @@ async def market_intelligence_cycle() -> dict:
         except Exception as exc:
             _set_agent_error("market_agent", f"Persist market snapshot: {str(exc)[:160]}")
 
-    # AI is optional: reuse valid results within the same five-minute bucket.
-    global _MARKET_AI_CACHE_BUCKET, _MARKET_AI_CACHE, _MARKET_AI_PERSISTED
-
-    ai_bucket = int(datetime.now(timezone.utc).timestamp() // 300)
-    if _MARKET_AI_CACHE_BUCKET != ai_bucket:
-        _MARKET_AI_CACHE_BUCKET = ai_bucket
-        _MARKET_AI_CACHE = {}
-        _MARKET_AI_PERSISTED = set()
+    # Reuse AI insights while the closed-candle metrics remain unchanged.
+    global _MARKET_AI_CACHE, _MARKET_AI_PERSISTED
 
     insights = {}
     for snap in snapshots:
         key = (snap["symbol"], snap["timeframe"])
+        signature = _market_metrics_signature(snap)
         cached = _MARKET_AI_CACHE.get(key)
-        if cached and cached[0] == snap["candle_timestamp"]:
+        if cached and cached[0] == signature:
             insights[key] = cached[1]
 
-    if (STATUS.get("market_ai_last_attempt_bucket") != ai_bucket
-            or len(insights) < len(snapshots)):
-        STATUS["market_ai_last_attempt_bucket"] = ai_bucket
+    if len(insights) < len(snapshots):
         ai_started = time.perf_counter()
         snapshots_by_symbol = {}
         symbol_errors = {}
@@ -1200,7 +1236,7 @@ async def market_intelligence_cycle() -> dict:
                 )
                 if cached_snap is not None:
                     _MARKET_AI_CACHE[key] = (
-                        cached_snap["candle_timestamp"], item
+                        _market_metrics_signature(cached_snap), item
                     )
 
             if not timeframe_errors and not malformed_items and set(validated) == expected:
@@ -1253,7 +1289,7 @@ async def market_intelligence_cycle() -> dict:
             "observation_type": "candle_ai_insight",
             "summary": ai_summary,
             "fingerprint": _fingerprint(
-                "market_ai", symbol, timeframe, snap["candle_timestamp"], bucket
+                "market_ai", symbol, timeframe, snap["candle_timestamp"], _market_metrics_signature(snap), OLLAMA_MODEL
             ),
             "data": {
                 "symbol": symbol,
@@ -1577,6 +1613,44 @@ async def trader_intelligence_cycle() -> dict:
     return {"feeds": len(RSS_URLS), "articles_checked": fetched, "stored": stored}
 
 
+async def execution_book_collection_cycle() -> dict:
+    """Ask the owner-authenticated API to collect public BTC/ETH L2 snapshots."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Worker token and API base URL are required for order-book collection.")
+    results = []
+    async with httpx.AsyncClient(timeout=httpx.Timeout(18.0, connect=5.0)) as client:
+        for symbol in ("BTCUSD", "ETHUSD"):
+            response = await client.post(
+                f"{API_BASE}/api/research/execution-quality/collect",
+                params={"symbol": symbol},
+                headers={"X-Research-Token": TOKEN},
+            )
+            if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
+                raise RuntimeError(f"Order-book collection temporarily unavailable (HTTP {response.status_code}).")
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("symbol") != symbol or payload.get("storage") != "research_only":
+                raise RuntimeError(f"Unexpected order-book collection response for {symbol}.")
+            if payload.get("usable_for_execution_decision") is not False:
+                raise RuntimeError("Order-book snapshot violated the read-only execution policy.")
+            results.append({
+                "symbol": symbol,
+                "stored": bool(payload.get("stored")),
+                "observed_at": payload.get("observed_at"),
+                "bid_levels": payload.get("bid_levels"),
+                "ask_levels": payload.get("ask_levels"),
+            })
+    _clear_agent_error("execution_book_agent")
+    STATUS["execution_book_last_run"] = _now()
+    return {
+        "exchange": "Coinbase Advanced public market data",
+        "interval_seconds": EXECUTION_BOOK_INTERVAL,
+        "snapshots": results,
+        "mode": "read_only_shadow_collection",
+        "usable_for_execution_decision": False,
+    }
+
+
 async def _run_loop(name: str, cycle, interval: int) -> None:
     while True:
         try:
@@ -1593,6 +1667,8 @@ async def _run_loop(name: str, cycle, interval: int) -> None:
 
 
 def start_watchers() -> list[asyncio.Task]:
+    global _PERSIST_CLIENT
+
     if os.getenv("HAMRAH_WATCHERS_ENABLED", "true").lower() not in ("1", "true", "yes", "on"):
         STATUS["enabled"] = False
         return []
@@ -1602,23 +1678,43 @@ def start_watchers() -> list[asyncio.Task]:
         return []
     if TASKS:
         return TASKS
+    if _PERSIST_CLIENT is None:
+        _PERSIST_CLIENT = httpx.AsyncClient(
+            timeout=httpx.Timeout(30.0, connect=8.0),
+            trust_env=True,
+            limits=httpx.Limits(
+                max_connections=4,
+                max_keepalive_connections=2,
+                keepalive_expiry=20.0,
+            ),
+        )
+
     STATUS["enabled"] = True
     TASKS.extend([
         asyncio.create_task(_run_loop("market_agent", market_intelligence_cycle, MARKET_INTERVAL)),
         asyncio.create_task(_run_loop("trader_agent", trader_intelligence_cycle, TRADER_INTERVAL)),
+        asyncio.create_task(_run_loop("execution_book_agent", execution_book_collection_cycle, EXECUTION_BOOK_INTERVAL)),
     ])
     return TASKS
 
 
 async def stop_watchers() -> None:
+    global _PERSIST_CLIENT
+
     for task in TASKS:
         task.cancel()
     if TASKS:
         await asyncio.gather(*TASKS, return_exceptions=True)
+
+    if _PERSIST_CLIENT is not None:
+        await _PERSIST_CLIENT.aclose()
+        _PERSIST_CLIENT = None
+
     TASKS.clear()
     STATUS["enabled"] = False
     STATUS["market_agent"] = "stopped"
     STATUS["trader_agent"] = "stopped"
+    STATUS["execution_book_agent"] = "stopped"
 
 
 def watcher_status() -> dict:
@@ -1626,6 +1722,7 @@ def watcher_status() -> dict:
         **STATUS,
         "market_interval_seconds": MARKET_INTERVAL,
         "trader_interval_seconds": TRADER_INTERVAL,
+        "execution_book_interval_seconds": EXECUTION_BOOK_INTERVAL,
         "rss_sources": len(RSS_URLS),
         "watched_traders": WATCHED_TRADERS,
         "market_symbols": list(SYMBOLS),

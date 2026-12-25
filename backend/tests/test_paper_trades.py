@@ -443,6 +443,231 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(worker.status_code, 200, worker.text)
         self.assertTrue(worker.json()["stored"])
 
+
+    async def test_execution_book_collection_requires_worker_token_and_deduplicates(self):
+        sample = {
+            "pricebook": {
+                "product_id": "BTC-USD",
+                "time": "2026-12-25T10:00:00Z",
+                "bids": [{"price": "99000", "size": "1.5"}],
+                "asks": [{"price": "99100", "size": "2.0"}],
+            }
+        }
+
+        async def fake_fetch(product_id):
+            self.assertEqual(product_id, "BTC-USD")
+            return sample
+
+        missing = await self.client.post(
+            "/api/research/execution-quality/collect?symbol=BTCUSD"
+        )
+        self.assertEqual(missing.status_code, 401)
+
+        with patch.object(api, "fetch_coinbase_product_book", new=fake_fetch):
+            headers = {"X-Research-Token": "worker-boundary-test-token"}
+            first = await self.client.post(
+                "/api/research/execution-quality/collect?symbol=BTCUSD",
+                headers=headers,
+            )
+            self.assertEqual(first.status_code, 200, first.text)
+            self.assertTrue(first.json()["stored"])
+            self.assertEqual(first.json()["bid_levels"], 1)
+            self.assertEqual(first.json()["ask_levels"], 1)
+            self.assertEqual(first.json()["storage"], "research_only")
+            self.assertIs(first.json()["usable_for_execution_decision"], False)
+
+            second = await self.client.post(
+                "/api/research/execution-quality/collect?symbol=BTCUSD",
+                headers=headers,
+            )
+            self.assertEqual(second.status_code, 200, second.text)
+            self.assertFalse(second.json()["stored"])
+
+        with api.db() as con:
+            rows = con.execute(
+                "SELECT COUNT(*) AS total FROM market_observations "
+                "WHERE observation_type='execution_quality_order_book'"
+            ).fetchone()
+        self.assertEqual(rows["total"], 1)
+
+    async def test_research_order_book_does_not_change_auto_cycle_entry_gate(self):
+        sample = {
+            "pricebook": {
+                "product_id": "BTC-USD",
+                "time": "2026-12-25T10:00:00Z",
+                "bids": [{"price": "99000", "size": "1.5"}],
+                "asks": [{"price": "99100", "size": "2.0"}],
+            }
+        }
+
+        async def fake_fetch(product_id):
+            self.assertEqual(product_id, "BTC-USD")
+            return sample
+
+        with patch.object(api, "fetch_coinbase_product_book", new=fake_fetch):
+            collected = await self.client.post(
+                "/api/research/execution-quality/collect?symbol=BTCUSD",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+            )
+
+        self.assertEqual(collected.status_code, 200, collected.text)
+        self.assertEqual(collected.json()["storage"], "research_only")
+        self.assertIs(collected.json()["usable_for_execution_decision"], False)
+
+        candidate = {
+            "symbol": "BTCUSD",
+            "market": "Crypto",
+            "side": "long",
+            "entry": 99000,
+            "stop_loss": 98000,
+            "take_profit": 101000,
+            "size": 0.001,
+        }
+        calls = {"monitor": 0, "scan": 0}
+
+        async def fake_monitor(x_hamrah_token=None):
+            calls["monitor"] += 1
+            return {"checked": 0, "closed": [], "failed": [], "skipped": [], "healthy": True}
+
+        async def fake_scan(x_hamrah_token=None):
+            calls["scan"] += 1
+            return {
+                "selection": {"mode": "ollama_ai"},
+                "best": candidate,
+            }
+
+        with api.db() as con:
+            trades_before = con.execute(
+                "SELECT COUNT(*) AS total FROM paper_trades"
+            ).fetchone()["total"]
+
+        with patch.object(api, "monitor_paper_trades", new=fake_monitor), \
+             patch.object(api, "scan_strategies", new=fake_scan):
+            response = await self.client.post(
+                "/api/paper/auto-cycle",
+                headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertEqual(result["action"], "awaiting_owner_approval")
+        self.assertEqual(result["selected"]["symbol"], "BTCUSD")
+        self.assertEqual(calls, {"monitor": 1, "scan": 1})
+
+        with api.db() as con:
+            trades_after = con.execute(
+                "SELECT COUNT(*) AS total FROM paper_trades"
+            ).fetchone()["total"]
+
+        self.assertEqual(trades_after, trades_before)
+
+    async def test_execution_book_isolated_from_trade_and_signal_state(self):
+        sample = {
+            "pricebook": {
+                "product_id": "BTC-USD",
+                "time": "2026-12-25T10:00:00Z",
+                "bids": [{"price": "99000", "size": "1.5"}],
+                "asks": [{"price": "99100", "size": "2.0"}],
+            }
+        }
+
+        async def fake_fetch(product_id):
+            self.assertEqual(product_id, "BTC-USD")
+            return sample
+
+        with api.db() as con:
+            trades_before = con.execute(
+                "SELECT COUNT(*) AS total FROM paper_trades"
+            ).fetchone()["total"]
+            signals_before = con.execute(
+                "SELECT COUNT(*) AS total FROM research_signal_snapshots"
+            ).fetchone()["total"]
+
+        with patch.object(api, "fetch_coinbase_product_book", new=fake_fetch):
+            response = await self.client.post(
+                "/api/research/execution-quality/collect?symbol=BTCUSD",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertTrue(response.json()["stored"])
+        self.assertEqual(response.json()["storage"], "research_only")
+        self.assertIs(response.json()["usable_for_execution_decision"], False)
+
+        memory = await self.client.get(
+            "/api/research/memory?limit=100",
+            headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+        )
+        self.assertEqual(memory.status_code, 200, memory.text)
+        order_book_items = [
+            item for item in memory.json()["items"]
+            if item["observation_type"] == "execution_quality_order_book"
+        ]
+        self.assertTrue(order_book_items)
+        self.assertEqual(order_book_items[0]["data"]["storage"], "research_only")
+        self.assertIs(
+            order_book_items[0]["data"]["usable_for_execution_decision"], False
+        )
+
+        with api.db() as con:
+            trades_after = con.execute(
+                "SELECT COUNT(*) AS total FROM paper_trades"
+            ).fetchone()["total"]
+            signals_after = con.execute(
+                "SELECT COUNT(*) AS total FROM research_signal_snapshots"
+            ).fetchone()["total"]
+
+        self.assertEqual(trades_after, trades_before)
+        self.assertEqual(signals_after, signals_before)
+
+
+    async def test_execution_book_collection_rejects_invalid_book(self):
+        invalid = {
+            "pricebook": {
+                "product_id": "ETH-USD",
+                "time": "2026-12-25T10:00:00Z",
+                "bids": [{"price": "0", "size": "1"}],
+                "asks": [{"price": "101", "size": "1"}],
+            }
+        }
+
+        async def fake_fetch(product_id):
+            self.assertEqual(product_id, "ETH-USD")
+            return invalid
+
+        with patch.object(api, "fetch_coinbase_product_book", new=fake_fetch):
+            response = await self.client.post(
+                "/api/research/execution-quality/collect?symbol=ETHUSD",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+            )
+        self.assertEqual(response.status_code, 502)
+
+    async def test_execution_book_invalid_timestamp_uses_server_time(self):
+        sample = {
+            "pricebook": {
+                "product_id": "BTC-USD",
+                "time": "not-a-valid-timestamp",
+                "bids": [{"price": "99000", "size": "1.5"}],
+                "asks": [{"price": "99100", "size": "2.0"}],
+            }
+        }
+
+        async def fake_fetch(product_id):
+            self.assertEqual(product_id, "BTC-USD")
+            return sample
+
+        with patch.object(api, "fetch_coinbase_product_book", new=fake_fetch):
+            response = await self.client.post(
+                "/api/research/execution-quality/collect?symbol=BTCUSD",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        observed_at = response.json()["observed_at"]
+        parsed = api.datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        self.assertIsNotNone(parsed.tzinfo)
+        self.assertEqual(parsed.tzinfo, api.timezone.utc)
+
     async def test_worker_token_does_not_unlock_owner_api(self):
         response = await self.client.get(
             "/api/markets",

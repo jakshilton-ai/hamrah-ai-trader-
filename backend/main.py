@@ -94,7 +94,7 @@ async def owner_only_api(request, call_next):
     path = request.url.path
     public_market_data_get = path == "/api/markets/klines" and request.method == "GET"
     if path.startswith("/api/") and path not in (
-        "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/auth/session"
+        "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/research/execution-quality/collect", "/api/auth/session"
     ) and not public_market_data_get and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
         supplied = (request.headers.get("X-Hamrah-Token") or "").strip()
@@ -627,6 +627,120 @@ def save_research_observation(payload: ResearchObservationRequest,
         )
         created = cur.rowcount > 0
     return {"stored": created, "agent": payload.agent, "fingerprint": payload.fingerprint}
+
+
+async def fetch_coinbase_product_book(product_id: str) -> dict:
+    """Fetch public L2 data only; this function never submits orders."""
+    url = "https://api.coinbase.com/api/v3/brokerage/market/product_book"
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(12.0, connect=5.0),
+            trust_env=True,
+        ) as client:
+            response = await client.get(
+                url, params={"product_id": product_id, "limit": 20}
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(503, "Coinbase public order-book data is temporarily unavailable.") from exc
+    if not isinstance(payload, dict):
+        raise HTTPException(502, "Coinbase returned an invalid order-book response.")
+    return payload
+
+
+def _validated_order_book_levels(levels, side: str) -> list[dict]:
+    if not isinstance(levels, list) or not levels or len(levels) > 20:
+        raise HTTPException(502, f"Coinbase returned invalid {side} levels.")
+    clean = []
+    for level in levels:
+        if not isinstance(level, dict):
+            raise HTTPException(502, f"Coinbase returned an invalid {side} level.")
+        try:
+            price = float(level["price"])
+            size = float(level["size"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise HTTPException(502, f"Coinbase returned malformed {side} values.")
+        if not math.isfinite(price) or not math.isfinite(size) or price <= 0 or size <= 0:
+            raise HTTPException(502, f"Coinbase returned non-positive or non-finite {side} values.")
+        clean.append({"price": format(price, ".15g"), "size": format(size, ".15g")})
+    return clean
+
+
+@app.post("/api/research/execution-quality/collect")
+async def collect_execution_quality_order_book(
+    symbol: str = "BTCUSD",
+    x_research_token: str | None = Header(default=None),
+):
+    """Collect Coinbase public L2 snapshots for research; never for execution."""
+    authorize_research_worker(x_research_token)
+
+    products = {"BTCUSD": "BTC-USD", "ETHUSD": "ETH-USD"}
+    product_id = products.get(symbol.upper())
+    if product_id is None:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD are supported.")
+
+    payload = await fetch_coinbase_product_book(product_id)
+    book = payload.get("pricebook")
+    if not isinstance(book, dict) or book.get("product_id") != product_id:
+        raise HTTPException(502, "Coinbase order-book product identity did not match.")
+
+    bids = _validated_order_book_levels(book.get("bids"), "bid")
+    asks = _validated_order_book_levels(book.get("asks"), "ask")
+    if float(bids[0]["price"]) >= float(asks[0]["price"]):
+        raise HTTPException(502, "Coinbase order book has a crossed or locked top of book.")
+
+    observed_at = book.get("time")
+    try:
+        if not isinstance(observed_at, str) or not observed_at.strip() or len(observed_at) > 80:
+            raise ValueError("Invalid order-book timestamp")
+
+        parsed_time = datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
+        if parsed_time.tzinfo is None or parsed_time.utcoffset() is None:
+            raise ValueError("Order-book timestamp must include a timezone")
+    except (TypeError, ValueError, OverflowError):
+        observed_at = now_iso()
+
+    normalized = {
+        "exchange": "coinbase_advanced_public",
+        "product_id": product_id,
+        "bids": bids,
+        "asks": asks,
+        "storage": "research_only",
+        "usable_for_execution_decision": False,
+    }
+    encoded = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    fingerprint = hashlib.sha256(
+        f"{symbol.upper()}|{observed_at}|{encoded}".encode("utf-8")
+    ).hexdigest()
+
+    with db() as con:
+        cur = con.execute(
+            """INSERT INTO market_observations
+            (agent,market,symbol,observed_at,source,source_url,observation_type,
+             summary,data_json,fingerprint,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(fingerprint) DO NOTHING""",
+            (
+                "market_intelligence", "Crypto", symbol.upper(), observed_at,
+                "Coinbase Advanced public market data",
+                "https://api.coinbase.com/api/v3/brokerage/market/product_book",
+                "execution_quality_order_book",
+                f"Research-only L2 order-book snapshot for {symbol.upper()}.",
+                encoded, fingerprint, now_iso(),
+            ),
+        )
+        stored = cur.rowcount > 0
+
+    return {
+        "symbol": symbol.upper(),
+        "stored": stored,
+        "observed_at": observed_at,
+        "bid_levels": len(bids),
+        "ask_levels": len(asks),
+        "storage": "research_only",
+        "usable_for_execution_decision": False,
+    }
 
 
 @app.get("/api/research/signals")

@@ -945,6 +945,28 @@ class MarketIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
             mw.STATUS.update(original_status)
 
 
+    def test_market_metrics_signature_changes_when_closed_candle_metrics_change(self):
+        snapshot = {
+            "symbol": "BTCUSD",
+            "timeframe": "15m",
+            "candle_timestamp": "2026-12-25T12:00:00+00:00",
+            "change_1_candle_pct": 0.25,
+            "atr_14_pct": 1.10,
+        }
+        unchanged = dict(snapshot)
+        changed = dict(snapshot)
+        changed["atr_14_pct"] = 1.25
+        changed_timestamp = dict(snapshot)
+        changed_timestamp["candle_timestamp"] = "2026-12-25T12:15:00+00:00"
+
+        self.assertEqual(mw._market_metrics_signature(snapshot), mw._market_metrics_signature(unchanged))
+        self.assertNotEqual(mw._market_metrics_signature(snapshot), mw._market_metrics_signature(changed))
+        self.assertNotEqual(
+            mw._market_metrics_signature(snapshot),
+            mw._market_metrics_signature(changed_timestamp),
+        )
+
+
 class PersistRetryAsyncTests(unittest.IsolatedAsyncioTestCase):
     async def _run_persist(self, statuses):
         import httpx
