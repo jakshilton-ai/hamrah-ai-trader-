@@ -15,7 +15,7 @@ class ExecutionQualityTests(unittest.TestCase):
         args = dict(
             symbol="BTCUSD", observed_at=self.observed,
             bids=self.bids, asks=self.asks, now_epoch=self.now,
-            notionals=[500.0], fee_bps_per_side=5.0,
+            notionals=[500.0], fee_bps_per_side=5.0, depth_band_bps=250.0,
         )
         args.update(overrides)
         return assess_execution_quality(**args)
@@ -24,7 +24,7 @@ class ExecutionQualityTests(unittest.TestCase):
         result = self.assess()
         self.assertEqual(result["status"], "measured")
         self.assertFalse(result["usable_for_execution_decision"])
-        self.assertAlmostEqual(result["spread_bps"], 20000 / 200)
+        self.assertAlmostEqual(result["spread_bps"], 200.0)
         self.assertGreater(result["bid_depth_quote"], 0)
         self.assertGreater(result["ask_depth_quote"], 0)
         self.assertIsNotNone(result["depth_imbalance"])
