@@ -120,7 +120,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                      trend_lookback=10, rsi_filter=False, adx_filter=False,
                      rsi_period=14, adx_period=14, adx_min=20.0,
                      higher_timeframe_candles=None, higher_timeframe_seconds=14400,
-                     base_timeframe_seconds=3600):
+                     base_timeframe_seconds=3600, short_financing_bps_per_bar=0.0):
     opens, closes = _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars)
     if evaluation_start_index is None:
         evaluation_start_index = slow
@@ -159,6 +159,8 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         if not isinstance(base_timeframe_seconds, int) or base_timeframe_seconds <= 0:
             raise ValueError("base_timeframe_seconds must be a positive integer")
 
+    if not isinstance(short_financing_bps_per_bar, (int, float)) or not 0 <= short_financing_bps_per_bar <= 100:
+        raise ValueError("short_financing_bps_per_bar must be between 0 and 100")
     cost = (fee_bps + slippage_bps) / 10000.0
     realized_equity = 1.0
     peak_equity = 1.0
@@ -187,6 +189,11 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         nonlocal realized_equity, position
         exit_price = exit_reference * (1 - cost if position["side"] == 1 else 1 + cost)
         net_return = position["side"] * (exit_price - position["entry_price"]) / position["entry_price"]
+        financing_cost = (
+            (exit_index - position["entry_index"]) * short_financing_bps_per_bar / 10000.0
+            if position["side"] == -1 else 0.0
+        )
+        net_return -= financing_cost
         realized_equity += net_return
         trades.append({
             "side": "long" if position["side"] == 1 else "short",
@@ -196,6 +203,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "entry_price": round(position["entry_price"], 8),
             "exit_price": round(exit_price, 8),
             "net_return_pct": round(net_return * 100, 6),
+            "short_financing_cost_pct": round(financing_cost * 100, 6),
             "bars_held": exit_index - position["entry_index"],
             "exit_reason": reason,
         })
@@ -333,8 +341,9 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "max_hold_bars": max_hold_bars,
             "drawdown": "marked each evaluation bar using close and estimated adverse liquidation cost",
             "timeout_reentry": "same direction remains blocked until the EMA regime changes",
-            "short_costs_included": False,
-            "short_costs_note": "Borrow, funding, and perpetual-swap financing costs are not modeled; short-side results are indicative only.",
+            "short_costs_included": short_financing_bps_per_bar > 0,
+            "short_financing_bps_per_bar": short_financing_bps_per_bar,
+            "short_costs_note": "A flat assumed short financing charge per bar is applied to short trades only; it is not historical exchange funding or borrow data." if short_financing_bps_per_bar > 0 else "Borrow, funding, and perpetual-swap financing costs are not modeled; short-side results are indicative only.",
         },
         "notice": "پژوهش تاریخی ساده است؛ تضمین عملکرد آینده نیست و سفارش واقعی یا Paper ایجاد نمی‌کند.",
     }
@@ -404,7 +413,7 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                                   rsi_filter=False, adx_filter=False,
                                   rsi_period=14, adx_period=14, adx_min=20.0,
                                   higher_timeframe_candles=None, higher_timeframe_seconds=14400,
-                                  base_timeframe_seconds=3600):
+                                  base_timeframe_seconds=3600, short_financing_bps_per_bar=0.0):
     """Expanding-window walk-forward evaluation; each OOS candle belongs to one fold."""
     if not isinstance(folds, int) or not 2 <= folds <= 8:
         raise ValueError("folds must be an integer between 2 and 8")
@@ -435,6 +444,7 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             higher_timeframe_candles=higher_timeframe_candles,
             higher_timeframe_seconds=higher_timeframe_seconds,
             base_timeframe_seconds=base_timeframe_seconds,
+            short_financing_bps_per_bar=short_financing_bps_per_bar,
         )
         all_trades.extend([{**trade, "fold": fold_index + 1} for trade in result["trades"]])
         fold_strategy = float(result["metrics"]["net_return_pct"])
@@ -509,8 +519,9 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "fee_bps_per_side": fee_bps, "slippage_bps_per_side": slippage_bps,
             "max_hold_bars": max_hold_bars,
             "timeout_reentry": "same direction remains blocked until the EMA regime changes",
-            "short_costs_included": False,
-            "short_costs_note": "Borrow, funding, and perpetual-swap financing costs are not modeled; short-side results are indicative only.",
+            "short_costs_included": short_financing_bps_per_bar > 0,
+            "short_financing_bps_per_bar": short_financing_bps_per_bar,
+            "short_costs_note": "A flat assumed short financing charge per bar is applied to short trades only; it is not historical exchange funding or borrow data." if short_financing_bps_per_bar > 0 else "Borrow, funding, and perpetual-swap financing costs are not modeled; short-side results are indicative only.",
         },
         "notice": "Walk-forward research only; no paper/live orders. Short borrow, funding, and perpetual-swap financing costs are excluded; short-side results are indicative only. No future profitability is implied.",
     }
