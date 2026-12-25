@@ -351,15 +351,26 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
  <div class="notice">اتصال داده زنده از طریق سرور HAMRAH انجام می‌شود. قیمت‌ها فقط برای پایش و تحلیل هستند؛ معامله واقعی غیرفعال است.</div>
 </section>
 
-<section class="card" id="primeCockpit" style="margin-top:12px">
- <div class="row"><strong>HAMRAH CRYPTO PRIME</strong><span class="green">مرکز هوشمند رمزارزها</span></div>
- <p class="muted" style="font-size:11px">پایش BTC و ETH · تحلیل چندعاملی · کنترل ریسک · دسترسی خصوصی مالک</p>
- <div class="row">
-  <button type="button" id="primeMicButton" class="secondary">🎙 روشن‌کردن میکروفن</button>
-  <button type="button" id="primeSpeakButton" class="secondary">🔊 آزمون صدا</button>
+<section class="prime-cockpit" id="primeCockpit" aria-label="اتاق فرمان فضایی HAMRAH PRIME">
+ <div class="prime-side">
+  <div class="prime-readout"><b>MARKET INTELLIGENCE</b><span>پایش BTC · ETH · SOL · XRP<br>تحلیل چندعاملی و کنترل ریسک</span></div>
+  <div class="prime-readout"><b>SECURE OWNER SESSION</b><span>نشست خصوصی مالک<br>تأیید هویت سمت سرور فعال است</span></div>
  </div>
- <div class="muted" id="primeVoiceStatus" aria-live="polite" style="font-size:11px;margin:8px 0">رابط صوتی آماده است · برای فرمان صوتی، میکروفن را روشن کن.</div>
- <div class="row"><input id="primeVoiceCommand" type="text" maxlength="1000" placeholder="فرمان یا پرسش خود را بنویس…"><button id="primeSendCommand" type="button" class="secondary">ارسال</button></div>
+ <div class="prime-core">
+  <div class="prime-orbit" aria-hidden="true"></div>
+  <div class="prime-avatar-placeholder" role="img" aria-label="آواتار زن هوش مصنوعی HAMRAH PRIME"><img src="assets/hamrah-prime-avatar.jpg" alt="آواتار زن HAMRAH PRIME" loading="eager"></div>
+  <h3>HAMRAH PRIME</h3><p>همراه هوشمند · رابط صوتی فارسی</p>
+  <div class="prime-voice-controls">
+   <button type="button" id="primeMicButton" class="secondary">🎙 روشن‌کردن میکروفن</button>
+   <button type="button" id="primeSpeakButton" class="secondary">🔊 آزمون صدا</button>
+  </div>
+  <div class="prime-voice-status" id="primeVoiceStatus" aria-live="polite">رابط صوتی آماده است · برای فرمان صوتی، میکروفن را روشن کن.</div>
+  <div class="prime-command"><input id="primeVoiceCommand" type="text" maxlength="1000" placeholder="فرمان یا پرسش خود را بنویس…"><button id="primeSendCommand" type="button" class="secondary">ارسال به هوش مصنوعی</button></div>
+ </div>
+ <div class="prime-side">
+  <div class="prime-readout"><b>RISK PROTOCOL</b><span>حداکثر ریسک ۱٪<br>فقط معاملات آزمایشی با تأیید مالک</span></div>
+  <div class="prime-readout"><b>EXECUTION STATUS</b><span>معاملات واقعی: غیرفعال<br>هیچ فرمانی بدون تأیید صریح اجرا نمی‌شود</span></div>
+ </div>
 </section>
 
 <div class="stats">
@@ -461,6 +472,67 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
 .multi-chart-price{font-size:12px;color:var(--green);margin:3px 0}
 .multi-chart-meta{font-size:10px;color:var(--muted);min-height:18px}
 @media(max-width:650px){.multi-chart-grid{grid-template-columns:1fr}}
+.prime-cockpit{position:relative;isolation:isolate;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,380px) minmax(0,1fr);gap:14px;align-items:stretch;margin:0 0 18px;padding:18px;border:1px solid #28577c;border-radius:24px;background:radial-gradient(ellipse at 50% 48%,#123d6570,transparent 48%),radial-gradient(ellipse at 8% 10%,#163e6644,transparent 38%),linear-gradient(145deg,#071426,#080d1d 65%,#101735);box-shadow:0 20px 55px #0006,inset 0 0 45px #268ac51a}
+.prime-cockpit:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.32;background-image:radial-gradient(#8edfff 1px,transparent 1px),radial-gradient(#6f9dff 1px,transparent 1px);background-size:67px 67px,113px 113px;background-position:0 0,31px 48px;mask-image:linear-gradient(90deg,#000,transparent 45%,#000)}
+.prime-side{display:flex;flex-direction:column;justify-content:center;gap:10px;min-width:0}
+.prime-readout{padding:12px;border:1px solid #294d70;border-radius:15px;background:#08182acc;min-height:82px}
+.prime-readout b{display:block;color:#9deaff;font-size:11px;letter-spacing:.6px;margin-bottom:4px}
+.prime-readout span{font-size:12px;color:#c5d9ee}
+.prime-core{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:330px;position:relative}
+.prime-orbit{position:absolute;width:min(82%,280px);aspect-ratio:1;border:1px solid #51c9ff55;border-radius:50%;box-shadow:0 0 34px #1b9de633,inset 0 0 30px #279dce22;animation:primeOrbit 16s linear infinite}
+.prime-orbit:before,.prime-orbit:after{content:"";position:absolute;inset:12%;border:1px dashed #7b9bff66;border-radius:50%;transform:rotateX(68deg) rotate(25deg)}
+.prime-orbit:after{inset:23%;transform:rotateX(68deg) rotate(-35deg);border-color:#54e6df66}
+.prime-avatar-placeholder{position:relative;width:190px;height:190px;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 0 24px #37caff77)}
+.prime-avatar-svg{width:184px;height:184px;overflow:visible;animation:primeNeuralFloat 7s ease-in-out infinite}
+.prime-avatar-svg .face-line{fill:none;stroke:#8ceeff;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 0 4px #46dfff)}
+.prime-avatar-svg .fine-line{fill:none;stroke:#5c9fff;stroke-width:.8;opacity:.78}
+.prime-avatar-svg .node{fill:#b7f7ff;filter:drop-shadow(0 0 4px #36cfff);transform-box:fill-box;transform-origin:center;animation:primeNodePulse 2.8s ease-in-out infinite alternate}
+.prime-avatar-svg .node:nth-of-type(2n){animation-delay:.8s}
+.prime-avatar-svg .orbit-line{fill:none;stroke:#43d9ff;stroke-width:.7;stroke-dasharray:2 5;opacity:.65}
+@keyframes primeNeuralFloat{0%,100%{transform:translateY(0) scale(1);filter:brightness(.95)}50%{transform:translateY(-4px) scale(1.025);filter:brightness(1.22)}}
+@keyframes primeNodePulse{from{opacity:.45;transform:scale(.7)}to{opacity:1;transform:scale(1.35)}}
+@media(prefers-reduced-motion:reduce){.prime-avatar-svg,.prime-avatar-svg .node{animation:none}}
+.prime-core h3{position:relative;margin:12px 0 0;font-size:16px;color:#e8faff;letter-spacing:1px}
+.prime-core p{position:relative;margin:4px 0 10px;color:#83b8d8;font-size:11px}
+.prime-voice-controls{position:relative;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.prime-voice-controls button{font-size:11px;padding:9px 12px}
+.prime-voice-controls .mic-on{background:#642a42;color:#ffe2ec;border:1px solid #c35b7e}
+.prime-voice-status{position:relative;min-height:22px;color:#8debdc;font-size:10px}
+.prime-command{position:relative;width:100%;max-width:340px;margin-top:8px}
+.prime-command input{margin-bottom:6px;background:#071426}
+@keyframes primeOrbit{to{transform:rotate(360deg)}}
+@media(max-width:900px){.prime-cockpit{grid-template-columns:1fr 1fr}.prime-core{grid-column:1/-1;grid-row:1;min-height:300px}.prime-side{display:grid;grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.prime-cockpit{grid-template-columns:1fr;padding:12px}.prime-core{grid-column:auto;min-height:290px}.prime-side{grid-template-columns:1fr 1fr}.prime-readout{min-height:74px;padding:9px}}
+
+/* PRIME immersive command environment — GPU-light layered HUD */
+body:before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.22;background-image:linear-gradient(#4bb8e80b 1px,transparent 1px),linear-gradient(90deg,#4bb8e80b 1px,transparent 1px);background-size:48px 48px;mask-image:radial-gradient(ellipse at 50% 30%,#000 0%,transparent 78%)}
+body:after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 50% 52%,transparent 20%,#02071155 100%);opacity:.85}
+.prime-cockpit{min-height:390px;padding:42px 20px 20px;border-color:#3b759a;background:radial-gradient(ellipse at 50% 46%,#1b689455,transparent 38%),radial-gradient(ellipse at 50% 100%,#192f6255,transparent 54%),linear-gradient(145deg,#061326 0%,#07101f 48%,#0b1530 100%);box-shadow:0 24px 70px #0008,0 0 48px #168cc522,inset 0 0 65px #2b91d51b}
+.prime-cockpit:before{opacity:.25;background-image:radial-gradient(#a3eaff 1px,transparent 1px),radial-gradient(#8b9fff 1px,transparent 1px),linear-gradient(90deg,#6bcaff0b 1px,transparent 1px);background-size:73px 73px,127px 127px,46px 46px;background-position:0 0,31px 47px,0 0;mask-image:linear-gradient(90deg,#000,transparent 48%,#000)}
+.prime-cockpit:after{content:"PRIME INTELLIGENCE GRID   /   PRIVATE OWNER NETWORK";position:absolute;top:15px;right:22px;color:#6db8db;font:9px/1.4 Consolas,monospace;letter-spacing:2px;opacity:.8}
+.prime-cockpit .prime-side{position:relative;z-index:1}
+.prime-readout{position:relative;overflow:hidden;min-height:104px;padding:16px 14px;border-color:#2c5d7c;background:linear-gradient(135deg,#0c2239ed,#09172beF 72%);box-shadow:0 12px 28px #0004,inset 0 1px #a8eaff0b;transition:transform .2s,border-color .2s,box-shadow .2s}
+.prime-readout:before{content:"";position:absolute;top:0;right:0;width:48px;height:2px;background:linear-gradient(90deg,transparent,#65e5ff);box-shadow:0 0 12px #55dfff}
+.prime-readout:hover{transform:translateY(-2px);border-color:#4aaed0;box-shadow:0 15px 32px #0006,0 0 20px #32c7ed18}
+.prime-readout b{font:10px/1.5 Consolas,monospace;color:#83dcf4;letter-spacing:1.3px}
+.prime-readout span{display:block;line-height:2;color:#d0e5f6}
+.prime-core{z-index:1;min-height:330px}
+.prime-orbit{width:min(88%,300px);border-color:#51c9ff33;box-shadow:0 0 46px #1b9de622,inset 0 0 42px #279dce18;animation:primeOrbit 30s linear infinite}
+.prime-orbit:before,.prime-orbit:after{border-style:solid;border-color:#7bcbff55;transform:rotateX(72deg) rotate(25deg)}
+.prime-orbit:after{border-color:#54e6df44;transform:rotateX(72deg) rotate(-35deg)}
+.prime-avatar-placeholder{z-index:1;filter:drop-shadow(0 0 28px #37caff88)}
+.prime-avatar-halo{background:radial-gradient(circle,#a5f7ff33,#3179c722 44%,transparent 72%);border-color:#9beaff88;box-shadow:0 0 42px #38bfff88,inset 0 0 22px #38bfff33}
+.prime-core h3{font-size:18px;text-shadow:0 0 20px #54dfff55}
+.prime-core p{letter-spacing:.4px}
+.prime-voice-status{color:#9de9e1}
+.prime-command{max-width:360px}
+.prime-command input{border-color:#3b6b91;background:#061426dd;box-shadow:inset 0 0 18px #278ac511}
+@media(prefers-reduced-motion:reduce){.prime-orbit,.hero:before{animation:none!important}.prime-readout{transition:none}}
+@media(max-width:900px){.prime-cockpit{padding-top:42px;min-height:0}}
+@media(max-width:560px){.prime-cockpit:after{right:13px;top:12px;font-size:7px;letter-spacing:1px}.prime-cockpit{padding-top:36px}.prime-readout{min-height:82px}}
+
+
+.prime-avatar-placeholder img{width:100%;height:100%;object-fit:cover;border-radius:50%;border:1px solid #62dfff88;box-shadow:0 0 30px #35cfff88,0 0 75px #258bff44}
 </style>
 
 <section class="card" id="researchMemoryPanel" style="margin-top:12px">
