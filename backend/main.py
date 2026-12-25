@@ -31,6 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from backtesting import run_ema_holdout_backtest, run_ema_walk_forward_backtest
+from historical_market_data import fetch_coinbase_history
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
@@ -136,6 +137,9 @@ class PostgresCompatConnection:
     def execute(self, query, params=()):
         return self._connection.execute(query.replace("?", "%s"), params)
 
+    def executemany(self, query, params):
+        return self._connection.executemany(query.replace("?", "%s"), params)
+
     def commit(self):
         return self._connection.commit()
 
@@ -237,6 +241,15 @@ def init_db() -> None:
             diagnostics_json TEXT NOT NULL, candidate_json TEXT NOT NULL,
             created_at TEXT NOT NULL
         )""")
+        con.execute("""CREATE TABLE IF NOT EXISTS historical_market_candles (
+            symbol TEXT NOT NULL, interval TEXT NOT NULL, candle_time TEXT NOT NULL,
+            open DOUBLE PRECISION NOT NULL, high DOUBLE PRECISION NOT NULL,
+            low DOUBLE PRECISION NOT NULL, close DOUBLE PRECISION NOT NULL,
+            volume DOUBLE PRECISION NOT NULL, source TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (symbol, interval, candle_time)
+        )""")
+        con.execute("CREATE INDEX IF NOT EXISTS historical_candles_lookup ON historical_market_candles (symbol, interval, candle_time)")
         additions = (("take_profit", "DOUBLE PRECISION" if USE_POSTGRES else "REAL"),
                      ("auto_manage", "INTEGER NOT NULL DEFAULT 1"), ("exit_reason", "TEXT"),
                      ("strategy", "TEXT"), ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"))
@@ -389,6 +402,12 @@ class BacktestRequest(APIInputModel):
     fee_bps: float = Field(default=10.0, ge=0, le=100)
     slippage_bps: float = Field(default=5.0, ge=0, le=100)
     max_hold_bars: int = Field(default=48, ge=1, le=500)
+
+
+class HistorySyncRequest(APIInputModel):
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
+    interval: Literal["1h", "4h", "1d"] = "1h"
+    days: int = Field(default=1095, ge=60, le=1825)
 
 
 def assess_risk(data: RiskRequest) -> dict:
@@ -1224,29 +1243,109 @@ async def research_backtest(
     return result
 
 
+@app.post("/api/research/history/sync")
+async def sync_research_history(
+    payload: HistorySyncRequest,
+    x_hamrah_token: str | None = Header(default=None)
+):
+    """Owner-only paginated read-only candle backfill; no order or wallet operations."""
+    authorize_dashboard(x_hamrah_token)
+    try:
+        candles = await fetch_coinbase_history(payload.symbol, payload.interval, payload.days)
+    except (ValueError, httpx.HTTPError) as exc:
+        raise HTTPException(502, f"Historical data provider failed: {str(exc)[:240]}") from exc
+
+    from market_quality import assess_candle_quality
+    quality = assess_candle_quality(candles, payload.interval)
+    if len(candles) < 60 or not quality["valid"]:
+        raise HTTPException(422, {
+            "message": "Historical data failed the quality gate.",
+            "count": len(candles), "quality": quality,
+        })
+
+    source = "Coinbase Exchange public historical candles"
+    updated_at = now_iso()
+    values = [
+        (payload.symbol, payload.interval, candle["timestamp"],
+         candle["open"], candle["high"], candle["low"], candle["close"],
+         candle.get("volume", 0.0), source, updated_at)
+        for candle in candles
+    ]
+    with db() as con:
+        con.executemany(
+            """INSERT INTO historical_market_candles
+               (symbol,interval,candle_time,open,high,low,close,volume,source,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT (symbol,interval,candle_time) DO UPDATE SET
+                 open=excluded.open, high=excluded.high, low=excluded.low,
+                 close=excluded.close, volume=excluded.volume,
+                 source=excluded.source, updated_at=excluded.updated_at""",
+            values
+        )
+        total = con.execute(
+            "SELECT COUNT(*) AS count FROM historical_market_candles WHERE symbol=? AND interval=?",
+            (payload.symbol, payload.interval)
+        ).fetchone()["count"]
+    return {
+        "stored": len(values), "total_stored": total,
+        "symbol": payload.symbol, "interval": payload.interval,
+        "requested_days": payload.days, "oldest": candles[0]["timestamp"],
+        "newest": candles[-1]["timestamp"], "source": source,
+        "quality": quality, "live_trading": False,
+        "notice": "Historical candles are stored for research only; no orders are created."
+    }
+
+
 @app.post("/api/research/walk-forward")
 async def research_walk_forward(
     payload: BacktestRequest,
     x_hamrah_token: str | None = Header(default=None)
 ):
-    """Owner-only expanding-window research; never creates paper or live orders."""
+    """Owner-only expanding-window research; prefers persisted long history."""
     authorize_dashboard(x_hamrah_token)
     if payload.fast_ema >= payload.slow_ema:
         raise HTTPException(422, "fast_ema must be lower than slow_ema.")
-    candles_result = await market_klines(payload.symbol, payload.interval, 512)
-    quality = candles_result.get("quality") or {}
+
+    with db() as con:
+        stored_rows = con.execute(
+            """SELECT candle_time,open,high,low,close,volume
+               FROM historical_market_candles
+               WHERE symbol=? AND interval=? ORDER BY candle_time ASC""",
+            (payload.symbol, payload.interval)
+        ).fetchall()
+
+    if len(stored_rows) >= 512:
+        candles = [{
+            "timestamp": row["candle_time"], "open": float(row["open"]),
+            "high": float(row["high"]), "low": float(row["low"]),
+            "close": float(row["close"]), "volume": float(row["volume"])
+        } for row in stored_rows]
+        from market_quality import assess_candle_quality
+        quality = assess_candle_quality(candles, payload.interval)
+        data_source = "Coinbase Exchange public historical candles (persistent store)"
+        history_mode = "persistent"
+    else:
+        candles_result = await market_klines(payload.symbol, payload.interval, 512)
+        candles = candles_result["candles"]
+        quality = candles_result.get("quality") or {}
+        data_source = candles_result["source"]
+        history_mode = "recent_provider_fallback"
+
     if not quality.get("valid"):
         raise HTTPException(422, "Walk-forward blocked by market data quality gate.")
     try:
         result = run_ema_walk_forward_backtest(
-            candles_result["candles"], fast=payload.fast_ema, slow=payload.slow_ema,
+            candles, fast=payload.fast_ema, slow=payload.slow_ema,
             fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
             max_hold_bars=payload.max_hold_bars, folds=4, initial_train_fraction=0.40,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    result.update({"symbol": payload.symbol, "interval": payload.interval,
-                   "data_source": candles_result["source"], "data_quality": quality})
+    result.update({
+        "symbol": payload.symbol, "interval": payload.interval,
+        "data_source": data_source, "data_quality": quality,
+        "history_mode": history_mode, "historical_candle_count": len(candles),
+    })
     return result
 
 
