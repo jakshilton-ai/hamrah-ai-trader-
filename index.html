@@ -627,7 +627,7 @@ function render(){
  $('count').textContent=trades.length;
  $('pnl').textContent=(pnl>0?'+':'')+pnl.toFixed(2);
  $('pnl').className='stat-value '+(pnl>=0?'green':'');
- $('balance').textContent=(1+pnl).toLocaleString('en-US',{maximumFractionDigits:2});
+ // The top balance card is reserved for the real wallet; paper PnL remains separate.
  $('trades').innerHTML=trades.length?trades.map(t=>{const isClosed=t.status==='CLOSED';const isCancelled=t.status==='CANCELLED';const result=Number(t.pnl||0);const state=isClosed?`<b class="${result>=0?'green':''}">${result>=0?'+':''}${result.toFixed(4)} واحد مجازی</b> · خروج ${t.exit_price}`:isCancelled?'<b class="muted">لغوشده · بدون محاسبه سود/زیان</b>':`<b class="gold">باز · در انتظار قیمت خروج</b> <button class="secondary" data-close="${t.id}" style="padding:5px 9px;margin-right:8px">بستن با قیمت</button> <button class="secondary" data-cancel="${t.id}" style="padding:5px 9px;margin-right:5px">لغو معامله</button>`;return `<div class="trade"><b>${esc(t.symbol)}</b> · ${esc(t.market)} · ${t.side==='long'?'خرید':'فروش'}<br><span class="muted">ورود ${t.entry} · حد ضرر ${t.stop_loss} · اندازه ${t.size}</span><br>${state}<br><span class="muted">· ${new Date(t.created_at).toLocaleString('fa-IR')}</span></div>`}).join(''):'<div class="empty">هنوز معامله‌ای ثبت نشده است.</div>';
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -1455,7 +1455,7 @@ document.addEventListener('click', async (event) => {
    const sats=(Number(chain.funded_txo_sum||0)-Number(chain.spent_txo_sum||0))+(Number(mem.funded_txo_sum||0)-Number(mem.spent_txo_sum||0));
    if(!Number.isFinite(sats)||sats<0)throw new Error('پاسخ موجودی معتبر نیست.');
    activeAddress=address;
-   balance.textContent=fmt(sats); assets.textContent='BTC';
+   balance.textContent=fmt(sats); document.getElementById('balance').textContent=fmt(sats); assets.textContent='BTC';
    updated.textContent=new Date().toLocaleString('fa-IR');
    details.textContent='آدرس متصل: '+address.slice(0,12)+'…'+address.slice(-8)+' | موجودی شامل وضعیت تأییدشده و مم‌پول است. منبع: mempool.space';
    status.textContent='متصل · فقط‌خواندنی'; status.className='green';
@@ -1471,7 +1471,7 @@ document.addEventListener('click', async (event) => {
   loadAddress(address);
  });
  disconnect.addEventListener('click',()=>{
-  activeAddress=''; input.value=''; balance.textContent='—'; assets.textContent='—'; updated.textContent='—';
+  activeAddress=''; input.value=''; balance.textContent='—'; document.getElementById('balance').textContent='—'; assets.textContent='—'; updated.textContent='—';
   details.textContent='کیف پول قطع شد. برای اتصال دوباره، فقط آدرس عمومی BTC را وارد کن.';
   status.textContent='هنوز متصل نشده'; status.className='gold';
   notice.textContent='اطلاعات آدرس از این صفحه پاک شد.';
