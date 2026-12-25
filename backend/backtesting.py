@@ -36,7 +36,8 @@ def _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars):
 
 def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                      slippage_bps=5.0, max_hold_bars=48,
-                     evaluation_start_index=None):
+                     evaluation_start_index=None, trend_filter=False,
+                     trend_lookback=10):
     opens, closes = _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars)
     if evaluation_start_index is None:
         evaluation_start_index = slow
@@ -44,6 +45,11 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             or evaluation_start_index < slow
             or evaluation_start_index >= len(candles) - 1):
         raise ValueError("evaluation_start_index must leave warm-up and evaluation candles")
+
+    if not isinstance(trend_filter, bool):
+        raise ValueError("trend_filter must be a boolean")
+    if not isinstance(trend_lookback, int) or not 2 <= trend_lookback <= 50:
+        raise ValueError("trend_lookback must be an integer between 2 and 50")
 
     cost = (fee_bps + slippage_bps) / 10000.0
     realized_equity = 1.0
@@ -93,7 +99,22 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         history = closes[:signal_index + 1]
         fast_value = _ema(history[-max(slow * 3, fast):], fast)
         slow_value = _ema(history[-slow * 3:], slow)
-        desired = 1 if fast_value > slow_value else (-1 if fast_value < slow_value else 0)
+        regime = 1 if fast_value > slow_value else (-1 if fast_value < slow_value else 0)
+        desired = regime
+        if trend_filter:
+            # Compare the slow EMA with its value trend_lookback bars earlier.
+            # Both values use candles available at or before signal_index only.
+            prior_end = signal_index - trend_lookback + 1
+            if prior_end <= 0:
+                desired = 0
+            else:
+                prior_history = closes[:prior_end]
+                prior_slow = _ema(prior_history[-slow * 3:], slow)
+                slope_direction = 1 if slow_value > prior_slow else (
+                    -1 if slow_value < prior_slow else 0
+                )
+                if regime == 0 or slope_direction != regime:
+                    desired = 0
 
         # A timed-out direction stays blocked until the EMA regime actually changes.
         if blocked_side and desired != blocked_side:
@@ -152,6 +173,9 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         },
         "assumptions": {
             "signal": "EMA regime evaluated at candle close; fills at next candle open",
+            "trend_filter": trend_filter,
+            "trend_lookback_bars": trend_lookback if trend_filter else None,
+            "trend_filter_rule": "EMA slow slope must agree with EMA fast/slow regime; past candles only" if trend_filter else "disabled",
             "position": "one fixed-notional, unleveraged position; returns are additive, not compounded",
             "fee_bps_per_side": fee_bps,
             "slippage_bps_per_side": slippage_bps,
@@ -159,6 +183,9 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "max_hold_bars": max_hold_bars,
             "drawdown": "marked each evaluation bar using close and estimated adverse liquidation cost",
             "timeout_reentry": "same direction remains blocked until the EMA regime changes",
+            "trend_filter": trend_filter,
+            "trend_lookback_bars": trend_lookback if trend_filter else None,
+            "trend_filter_rule": "EMA slow slope must agree with EMA fast/slow regime; past candles only" if trend_filter else "disabled",
             "short_costs_included": False,
             "short_costs_note": "Borrow, funding, and perpetual-swap financing costs are not modeled; short-side results are indicative only.",
         },
@@ -218,7 +245,8 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
 
 def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                                   slippage_bps=5.0, max_hold_bars=48,
-                                  folds=4, initial_train_fraction=0.40):
+                                  folds=4, initial_train_fraction=0.40,
+                                  trend_filter=False, trend_lookback=10):
     """Expanding-window walk-forward evaluation; each OOS candle belongs to one fold."""
     if not isinstance(folds, int) or not 2 <= folds <= 8:
         raise ValueError("folds must be an integer between 2 and 8")
@@ -242,7 +270,8 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         result = run_ema_backtest(
             candles[:end], fast=fast, slow=slow, fee_bps=fee_bps,
             slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
-            evaluation_start_index=start,
+            evaluation_start_index=start, trend_filter=trend_filter,
+            trend_lookback=trend_lookback,
         )
         all_trades.extend([{**trade, "fold": fold_index + 1} for trade in result["trades"]])
         fold_strategy = float(result["metrics"]["net_return_pct"])
@@ -270,7 +299,8 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
     gross_profit, gross_loss = sum(wins), abs(sum(losses))
     trade_count = len(all_trades)
     return {
-        "engine": "HAMRAH-EMA-EXPANDING-WALK-FORWARD-v1",
+        "engine": ("HAMRAH-EMA-TREND-FILTER-WALK-FORWARD-v1"
+                   if trend_filter else "HAMRAH-EMA-EXPANDING-WALK-FORWARD-v1"),
         "trades": all_trades, "folds": fold_results,
         "metrics": {
             "trade_count": trade_count,
