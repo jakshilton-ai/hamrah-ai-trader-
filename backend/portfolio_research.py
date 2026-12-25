@@ -11,7 +11,8 @@ def _parse(value):
 def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
                                    fee_bps=10.0, slippage_bps=5.0,
                                    short_financing_bps_per_day=2.0,
-                                   tie_break_order=None):
+                                   tie_break_order=None,
+                                   selection_policy="symbol_priority"):
     """Combine OOS trades chronologically; one position globally, fixed-notional additive equity."""
     if not 0 <= fee_bps <= 100 or not 0 <= slippage_bps <= 100:
         raise ValueError("fee_bps and slippage_bps must be between 0 and 100")
@@ -24,6 +25,8 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
         tie_break_order = symbols
     if len(tie_break_order) != len(symbols) or set(tie_break_order) != set(symbols):
         raise ValueError("tie_break_order must contain every portfolio symbol exactly once")
+    if selection_policy not in ("symbol_priority", "signal_strength"):
+        raise ValueError("selection_policy must be symbol_priority or signal_strength")
     priority = {symbol: index for index, symbol in enumerate(tie_break_order)}
 
     closes = {}
@@ -81,7 +84,19 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
                 max_dd = 1.0
                 break
 
-        todays = sorted(entries.get(stamp, []), key=lambda item: (priority[item[0]], item[0]))
+        if selection_policy == "signal_strength":
+            def signal_rank(item):
+                raw_score = item[1].get("signal_strength_atr")
+                try:
+                    score = float(raw_score)
+                except (TypeError, ValueError):
+                    score = float("-inf")
+                if score != score or score == float("inf") or score == float("-inf"):
+                    score = float("-inf")
+                return (-score, priority[item[0]], item[0])
+            todays = sorted(entries.get(stamp, []), key=signal_rank)
+        else:
+            todays = sorted(entries.get(stamp, []), key=lambda item: (priority[item[0]], item[0]))
         if active is None and todays:
             symbol, trade, entry_time, exit_time = todays[0]
             active = {"symbol": symbol, "trade": trade,
@@ -150,7 +165,13 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
         "tie_break_order": list(tie_break_order),
         "assumptions": {
             "position_limit": 1,
-            "selection": "earliest eligible entry; same-time ties resolved by supplied permutation",
+            "selection": (
+                "earliest eligible entry; same-time ties resolved by descending causal ATR-normalized EMA separation, then supplied permutation"
+                if selection_policy == "signal_strength"
+                else "earliest eligible entry; same-time ties resolved by supplied symbol-priority permutation"
+            ),
+            "selection_policy": selection_policy,
+            "signal_strength_definition": "absolute EMA fast/slow separation divided by trailing 14-bar simple ATR, computed at signal close using past/current closed candles only" if selection_policy == "signal_strength" else None,
             "sizing": "one fixed-notional unleveraged position; additive, not compounded",
             "fee_bps_per_side": fee_bps,
             "slippage_bps_per_side": slippage_bps,
