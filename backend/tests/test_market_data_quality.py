@@ -75,6 +75,28 @@ class MarketDataQualityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             assess_candle_quality(self.rows, interval_seconds=0, now_epoch=self.now)
 
+    def test_fractional_second_timestamp_is_rejected(self):
+        rows = list(self.rows)
+        rows[0] = dict(rows[0], timestamp=rows[0]["timestamp"].replace("+00:00", ".500000+00:00"))
+        result = assess_candle_quality(
+            rows, interval_seconds=3600, now_epoch=self.now
+        )
+        self.assertEqual(result["invalid_candles"], 1)
+        self.assertIn("invalid_ohlcv_rows", result["reasons"])
+
+    def test_boolean_ohlcv_and_non_numeric_coverage_are_rejected(self):
+        rows = list(self.rows)
+        rows[0] = dict(rows[0], volume=True)
+        result = assess_candle_quality(
+            rows, interval_seconds=3600, now_epoch=self.now
+        )
+        self.assertEqual(result["invalid_candles"], 1)
+        with self.assertRaises(ValueError):
+            assess_candle_quality(
+                self.rows, interval_seconds=3600, now_epoch=self.now,
+                min_coverage_pct="100",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()
