@@ -1288,7 +1288,7 @@ async def analyze_strategy(
     x_hamrah_token: str | None = Header(default=None),
     x_research_token: str | None = Header(default=None),
 ):
-    if x_research_token:
+    if isinstance(x_research_token, str) and x_research_token:
         authorize_research_worker(x_research_token)
     else:
         authorize_dashboard(x_hamrah_token)
@@ -1553,7 +1553,7 @@ async def autonomous_market_research(
     x_research_token: str | None = Header(default=None),
 ):
     """Owner/worker-authenticated research; never changes strategy or creates orders."""
-    if x_research_token:
+    if isinstance(x_research_token, str) and x_research_token:
         authorize_research_worker(x_research_token)
     else:
         authorize_dashboard(x_hamrah_token)
@@ -1606,7 +1606,7 @@ async def monitor_paper_trades(
     x_research_token: str | None = Header(default=None),
 ):
     """Monitor owner-approved paper trades and report per-trade failures."""
-    if x_research_token:
+    if isinstance(x_research_token, str) and x_research_token:
         authorize_research_worker(x_research_token)
     else:
         authorize_dashboard(x_hamrah_token)
@@ -1707,7 +1707,7 @@ async def scan_strategies(
     x_research_token: str | None = Header(default=None),
 ):
     """Compare BTC and ETH; optional Chronos-3 + Ollama rank only risk-approved setups."""
-    if x_research_token:
+    if isinstance(x_research_token, str) and x_research_token:
         authorize_research_worker(x_research_token)
     else:
         authorize_dashboard(x_hamrah_token)
@@ -1875,7 +1875,7 @@ async def paper_auto_cycle(
     x_research_token: str | None = Header(default=None),
 ):
     """Monitor paper trades and return a proposal; never open a trade automatically."""
-    if x_research_token:
+    if isinstance(x_research_token, str) and x_research_token:
         authorize_research_worker(x_research_token)
     else:
         authorize_dashboard(x_hamrah_token)
