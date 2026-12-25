@@ -53,6 +53,21 @@ def _adx(candles, end_index, period=14):
     return sum(dx_values) / len(dx_values)
 
 
+def _atr(candles, end_index, period=14):
+    """Simple trailing ATR using only candles closed at or before end_index."""
+    start = end_index - period + 1
+    if start < 1:
+        return None
+    true_ranges = []
+    for i in range(start, end_index + 1):
+        high = float(candles[i]["high"])
+        low = float(candles[i]["low"])
+        previous_close = float(candles[i - 1]["close"])
+        true_ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
+    value = sum(true_ranges) / len(true_ranges)
+    return value if math.isfinite(value) and value > 0 else None
+
+
 def _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars):
     if not 5 <= fast < slow <= 200:
         raise ValueError("EMA periods must satisfy 5 <= fast < slow <= 200")
@@ -141,6 +156,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         realized_equity += net_return
         trades.append({
             "side": "long" if position["side"] == 1 else "short",
+            "signal_strength_atr": round(position["signal_strength_atr"], 8),
             "entry_index": position["entry_index"],
             "exit_index": exit_index,
             "entry_price": round(position["entry_price"], 8),
@@ -189,6 +205,11 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             blocked_side = 0
 
         next_open = opens[signal_index + 1]
+        atr_value = _atr(candles, signal_index, 14)
+        signal_strength_atr = (
+            abs(fast_value - slow_value) / atr_value
+            if atr_value is not None else 0.0
+        )
         exit_reason = None
         if position is not None:
             if desired != position["side"]:
@@ -212,6 +233,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                     "entry_price": entry_price,
                     "entry_index": signal_index + 1,
                     "entry_signal_index": signal_index,
+                    "signal_strength_atr": signal_strength_atr,
                 }
 
         # Mark the portfolio after next-bar execution, using that bar's close.
