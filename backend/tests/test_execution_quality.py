@@ -65,5 +65,42 @@ class ExecutionQualityTests(unittest.TestCase):
         self.assertFalse(result["funding_included_in_execution_cost"])
 
 
+
+
+    def test_snapshot_summary_reports_spread_and_depth_changes_without_trade_eligibility(self):
+        from execution_quality import summarize_order_book_snapshots
+        snapshots = [
+            {
+                "symbol": "BTCUSD", "observed_at": "2026-12-25T10:00:00Z",
+                "bids": [[99, 2], [98, 3]], "asks": [[101, 4], [102, 5]],
+            },
+            {
+                "symbol": "BTCUSD", "observed_at": "2026-12-25T10:05:00Z",
+                "bids": [[99, 4], [98, 6]], "asks": [[100.5, 4], [101, 5]],
+            },
+        ]
+        result = summarize_order_book_snapshots(snapshots)
+        self.assertEqual(result["sample_count"], 2)
+        self.assertLess(result["trend"]["spread_bps_change_pct"], 0)
+        self.assertGreater(result["trend"]["bid_depth_change_pct"], 0)
+        self.assertFalse(result["usable_for_execution_decision"])
+
+    def test_snapshot_summary_handles_empty_samples(self):
+        from execution_quality import summarize_order_book_snapshots
+        result = summarize_order_book_snapshots([])
+        self.assertEqual(result["sample_count"], 0)
+        self.assertIsNone(result["trend"])
+        self.assertFalse(result["usable_for_execution_decision"])
+
+    def test_snapshot_summary_rejects_timezone_naive_timestamp(self):
+        from execution_quality import summarize_order_book_snapshots
+        snapshot = {
+            "symbol": "BTCUSD", "observed_at": "2026-12-25T10:00:00",
+            "bids": [[99, 2]], "asks": [[101, 2]],
+        }
+        with self.assertRaises(ValueError):
+            summarize_order_book_snapshots([snapshot])
+
+
 if __name__ == "__main__":
     unittest.main()
