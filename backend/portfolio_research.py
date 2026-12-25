@@ -78,6 +78,7 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
                 realized = -1.0
                 bankrupt = True
                 bankruptcy_time = stamp.isoformat()
+                max_dd = 1.0
                 break
 
         todays = sorted(entries.get(stamp, []), key=lambda item: (priority[item[0]], item[0]))
