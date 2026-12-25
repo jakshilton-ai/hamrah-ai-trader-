@@ -26,28 +26,31 @@ def _rsi(closes, end_index, period=14):
 
 
 def _adx(candles, end_index, period=14):
-    start = end_index - period
-    if start < 1:
+    def directional_index(window_end):
+        window_start = window_end - period
+        plus_dm = minus_dm = true_ranges = 0.0
+        for i in range(window_start + 1, window_end + 1):
+            high, low = float(candles[i]["high"]), float(candles[i]["low"])
+            prev_high, prev_low = float(candles[i - 1]["high"]), float(candles[i - 1]["low"])
+            prev_close = float(candles[i - 1]["close"])
+            up_move, down_move = high - prev_high, prev_low - low
+            plus_dm += up_move if up_move > down_move and up_move > 0 else 0.0
+            minus_dm += down_move if down_move > up_move and down_move > 0 else 0.0
+            true_ranges += max(high - low, abs(high - prev_close), abs(low - prev_close))
+        if true_ranges <= 0:
+            return 0.0
+        plus_di, minus_di = 100 * plus_dm / true_ranges, 100 * minus_dm / true_ranges
+        denominator = plus_di + minus_di
+        return 0.0 if denominator == 0 else 100 * abs(plus_di - minus_di) / denominator
+
+    first_window_end = end_index - period + 1
+    if first_window_end < period:
         return None
-    plus_dm = minus_dm = true_ranges = 0.0
-    directional = []
-    for i in range(start + 1, end_index + 1):
-        high, low = float(candles[i]["high"]), float(candles[i]["low"])
-        prev_high, prev_low = float(candles[i - 1]["high"]), float(candles[i - 1]["low"])
-        prev_close = float(candles[i - 1]["close"])
-        up_move, down_move = high - prev_high, prev_low - low
-        p_dm = up_move if up_move > down_move and up_move > 0 else 0.0
-        m_dm = down_move if down_move > up_move and down_move > 0 else 0.0
-        tr = max(high - low, abs(high - prev_close), abs(low - prev_close))
-        plus_dm += p_dm
-        minus_dm += m_dm
-        true_ranges += tr
-        directional.append((p_dm, m_dm, tr))
-    if true_ranges <= 0:
-        return 0.0
-    plus_di, minus_di = 100 * plus_dm / true_ranges, 100 * minus_dm / true_ranges
-    denominator = plus_di + minus_di
-    return 0.0 if denominator == 0 else 100 * abs(plus_di - minus_di) / denominator
+    dx_values = [
+        directional_index(window_end)
+        for window_end in range(first_window_end, end_index + 1)
+    ]
+    return sum(dx_values) / len(dx_values)
 
 
 def _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars):
@@ -245,7 +248,7 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "rsi_rule": "long only when RSI > 50; short only when RSI < 50" if rsi_filter else "disabled",
             "adx_filter": adx_filter, "adx_period": adx_period if adx_filter else None,
             "adx_min": adx_min if adx_filter else None,
-            "adx_rule": "require ADX >= threshold; rolling directional-strength estimate" if adx_filter else "disabled",
+            "adx_rule": "require ADX >= threshold; mean of trailing directional-index values" if adx_filter else "disabled",
             "position": "one fixed-notional, unleveraged position; returns are additive, not compounded",
             "fee_bps_per_side": fee_bps,
             "slippage_bps_per_side": slippage_bps,
