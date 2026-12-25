@@ -1300,3 +1300,66 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
                     with self.assertRaisesRegex(RuntimeError, "research-only policy"):
                         await mw.autonomous_research_cycle()
+
+
+class PaperDecisionWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_persists_owner_approval_proposal_without_opening_trade(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "action": "awaiting_owner_approval",
+                    "selected": {"scan_symbol": "BTCUSD", "signal": "long",
+                                 "tradable": True, "size": 0.01},
+                    "scan": {"selection": {"mode": "ollama_ai"}},
+                    "message": "Owner approval required.",
+                }
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        persist = AsyncMock(return_value=True)
+        original_status = dict(mw.STATUS)
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with patch.object(mw, "_persist", new=persist):
+                        result = await mw.paper_decision_cycle()
+
+        self.assertEqual(result["action"], "awaiting_owner_approval")
+        self.assertTrue(result["owner_approval_required"])
+        self.assertFalse(result["paper_trade_created"])
+        self.assertFalse(result["live_trading"])
+        self.assertEqual(persist.await_count, 1)
+        record = persist.await_args.args[0]
+        self.assertEqual(record["observation_type"], "paper_decision_proposal")
+        self.assertTrue(record["data"]["owner_approval_required"])
+        self.assertFalse(record["data"]["paper_trade_created"])
+        mw.STATUS.clear()
+        mw.STATUS.update(original_status)
+
+    async def test_cycle_rejects_unknown_or_unsafe_action(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"action": "open_trade", "paper_trade_created": True}
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with self.assertRaisesRegex(RuntimeError, "unknown or unsafe action"):
+                        await mw.paper_decision_cycle()
