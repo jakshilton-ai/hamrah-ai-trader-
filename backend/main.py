@@ -97,16 +97,22 @@ async def owner_only_api(request, call_next):
     """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
     path = request.url.path
     public_market_data_get = path == "/api/markets/klines" and request.method == "GET"
-    worker_execution_collection = (
-        path == "/api/research/execution-quality/collect" and request.method == "POST"
-    )
+    worker_research_paths = {
+        ("/api/research/execution-quality/collect", "POST"),
+        ("/api/research/autonomous", "POST"),
+        ("/api/paper/monitor", "POST"),
+        ("/api/strategy/analyze", "POST"),
+        ("/api/strategy/scan", "POST"),
+        ("/api/paper/auto-cycle", "POST"),
+    }
     worker_token = os.getenv("AI_WORKER_TOKEN", "").strip()
     research_token = (request.headers.get("X-Research-Token") or "").strip()
-    trusted_worker_collection = bool(
-        worker_execution_collection and worker_token and research_token
+    trusted_worker_request = bool(
+        (path, request.method) in worker_research_paths
+        and worker_token and research_token
         and secrets.compare_digest(research_token, worker_token)
     )
-    if path.startswith("/api/") and not trusted_worker_collection and path not in (
+    if path.startswith("/api/") and not trusted_worker_request and path not in (
         "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/auth/session"
     ) and not public_market_data_get and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
@@ -1279,9 +1285,13 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
 @app.post("/api/strategy/analyze")
 async def analyze_strategy(
     payload: StrategyRequest,
-    x_hamrah_token: str | None = Header(default=None)
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
 ):
-    authorize_dashboard(x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     # Strategy sizing must use the server-owned paper wallet, never a client-supplied balance.
     with db() as con:
         wallet_account = con.execute(
@@ -1539,10 +1549,14 @@ async def research_walk_forward(
 @app.post("/api/research/autonomous")
 async def autonomous_market_research(
     payload: AutonomousResearchRequest,
-    x_hamrah_token: str | None = Header(default=None)
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
 ):
-    """Owner-only regime-aware candidate research; never changes strategy or creates orders."""
-    authorize_dashboard(x_hamrah_token)
+    """Owner/worker-authenticated research; never changes strategy or creates orders."""
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     with db() as con:
         stored_rows = con.execute(
             """SELECT candle_time,open,high,low,close,volume
@@ -1587,9 +1601,15 @@ async def autonomous_market_research(
 
 
 @app.post("/api/paper/monitor")
-async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)):
+async def monitor_paper_trades(
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
     """Monitor owner-approved paper trades and report per-trade failures."""
-    authorize_dashboard(x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     with db() as con:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM paper_trades WHERE status='OPEN' AND auto_manage=1"
@@ -1682,9 +1702,15 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
 
 
 @app.post("/api/strategy/scan")
-async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
+async def scan_strategies(
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
     """Compare BTC and ETH; optional Chronos-3 + Ollama rank only risk-approved setups."""
-    authorize_dashboard(x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
     chronos_failures = []
@@ -1694,7 +1720,8 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
         try:
             item = await analyze_strategy(StrategyRequest(symbol=symbol, interval="1h",
                                                            balance=1.0, max_risk_pct=MAX_RISK_PCT),
-                                          x_hamrah_token=x_hamrah_token)
+                                          x_hamrah_token=x_hamrah_token,
+                                          x_research_token=x_research_token)
             item["market"] = market
             item["scan_symbol"] = symbol
             item["kronos"] = {"status": "not_configured"}
@@ -1843,10 +1870,18 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
 
 
 @app.post("/api/paper/auto-cycle")
-async def paper_auto_cycle(x_hamrah_token: str | None = Header(default=None)):
+async def paper_auto_cycle(
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
     """Monitor paper trades and return a proposal; never open a trade automatically."""
-    authorize_dashboard(x_hamrah_token)
-    monitor = await monitor_paper_trades(x_hamrah_token=x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
+    monitor = await monitor_paper_trades(
+        x_hamrah_token=x_hamrah_token, x_research_token=x_research_token
+    )
     with db() as con:
         opened = con.execute("SELECT id,market,symbol,side,entry,stop_loss,take_profit FROM paper_trades WHERE status='OPEN'").fetchone()
     if opened:
@@ -1866,7 +1901,9 @@ async def paper_auto_cycle(x_hamrah_token: str | None = Header(default=None)):
                         "message": "برای جلوگیری از معامله‌گری بیش‌ازحد، پس از هر ورود یک ساعت مکث اعمال می‌شود."}
         except Exception:
             pass
-    scan = await scan_strategies(x_hamrah_token=x_hamrah_token)
+    scan = await scan_strategies(
+        x_hamrah_token=x_hamrah_token, x_research_token=x_research_token
+    )
     selection = scan.get("selection") or {}
     if selection.get("mode") != "ollama_ai":
         return {"action": "ai_selection_required", "scan": scan, "monitor": monitor,

@@ -1224,3 +1224,142 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("Live trading stays disabled.", context)
         self.assertIn("owner_context_last_error", mw.STATUS)
+
+
+class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_checks_six_market_timeframes_and_persists_research_only(self):
+        class FakeResponse:
+            status_code = 200
+            def __init__(self, payload):
+                self.payload = payload
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return self.payload
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, json, headers):
+                self.calls.append((url, json, headers))
+                return FakeResponse({
+                    "symbol": json["symbol"], "interval": json["interval"],
+                    "regime": {"regime": "ranging"},
+                    "decision": "wait", "status": "no_training_candidate_passed",
+                    "research_only": True, "live_trading": False,
+                    "paper_trade_created": False, "active_strategy_changed": False,
+                    "historical_candle_count": 512, "holdout_result": None,
+                })
+
+        fake = FakeClient()
+        persist = AsyncMock(return_value=True)
+        original_status = dict(mw.STATUS)
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=fake):
+                    with patch.object(mw, "_persist", new=persist):
+                        result = await mw.autonomous_research_cycle()
+
+        self.assertEqual(len(fake.calls), 6)
+        self.assertEqual(persist.await_count, 6)
+        self.assertTrue(all(call[2]["X-Research-Token"] == "worker-test-token" for call in fake.calls))
+        self.assertEqual(result["markets_checked"], 6)
+        self.assertTrue(result["research_only"])
+        self.assertFalse(result["live_trading"])
+        self.assertEqual(mw.STATUS["autonomous_research_agent"], "active")
+        for call in persist.await_args_list:
+            self.assertEqual(call.args[0]["observation_type"], "autonomous_research_result")
+            self.assertFalse(call.args[0]["data"]["paper_trade_created"])
+        mw.STATUS.clear()
+        mw.STATUS.update(original_status)
+
+    async def test_cycle_rejects_response_that_claims_trade_execution(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "regime": {"regime": "ranging"}, "decision": "wait",
+                    "research_only": True, "live_trading": False,
+                    "paper_trade_created": True, "active_strategy_changed": False,
+                }
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with self.assertRaisesRegex(RuntimeError, "research-only policy"):
+                        await mw.autonomous_research_cycle()
+
+
+class PaperDecisionWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_persists_owner_approval_proposal_without_opening_trade(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "action": "awaiting_owner_approval",
+                    "selected": {"scan_symbol": "BTCUSD", "signal": "long",
+                                 "tradable": True, "size": 0.01},
+                    "scan": {"selection": {"mode": "ollama_ai"}},
+                    "message": "Owner approval required.",
+                }
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        persist = AsyncMock(return_value=True)
+        original_status = dict(mw.STATUS)
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with patch.object(mw, "_persist", new=persist):
+                        result = await mw.paper_decision_cycle()
+
+        self.assertEqual(result["action"], "awaiting_owner_approval")
+        self.assertTrue(result["owner_approval_required"])
+        self.assertFalse(result["paper_trade_created"])
+        self.assertFalse(result["live_trading"])
+        self.assertEqual(persist.await_count, 1)
+        record = persist.await_args.args[0]
+        self.assertEqual(record["observation_type"], "paper_decision_proposal")
+        self.assertTrue(record["data"]["owner_approval_required"])
+        self.assertFalse(record["data"]["paper_trade_created"])
+        mw.STATUS.clear()
+        mw.STATUS.update(original_status)
+
+    async def test_cycle_rejects_unknown_or_unsafe_action(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"action": "open_trade", "paper_trade_created": True}
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with self.assertRaisesRegex(RuntimeError, "unknown or unsafe action"):
+                        await mw.paper_decision_cycle()
