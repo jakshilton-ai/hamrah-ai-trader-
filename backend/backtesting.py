@@ -106,6 +106,8 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             if exit_reason:
                 closed_side = position["side"]
                 close_position(next_open, signal_index + 1, exit_reason)
+                # Capture adverse opening gaps before the next bar can recover.
+                record_drawdown(next_open)
                 if exit_reason == "max_hold" and desired == closed_side:
                     blocked_side = closed_side
 
