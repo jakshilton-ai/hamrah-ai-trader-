@@ -10,7 +10,8 @@ def _parse(value):
 
 def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
                                    fee_bps=10.0, slippage_bps=5.0,
-                                   short_financing_bps_per_day=2.0):
+                                   short_financing_bps_per_day=2.0,
+                                   tie_break_order=None):
     """Combine OOS trades chronologically; one position globally, fixed-notional additive equity."""
     if not 0 <= fee_bps <= 100 or not 0 <= slippage_bps <= 100:
         raise ValueError("fee_bps and slippage_bps must be between 0 and 100")
@@ -18,13 +19,19 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
         raise ValueError("short financing must be between 0 and 100 bps/day")
     if not candles_by_symbol or set(trades_by_symbol) - set(candles_by_symbol):
         raise ValueError("Trade symbols must have matching candle histories")
+    symbols = sorted(candles_by_symbol)
+    if tie_break_order is None:
+        tie_break_order = symbols
+    if len(tie_break_order) != len(symbols) or set(tie_break_order) != set(symbols):
+        raise ValueError("tie_break_order must contain every portfolio symbol exactly once")
+    priority = {symbol: index for index, symbol in enumerate(tie_break_order)}
 
     closes = {}
     entries = {}
     timeline = set()
     for symbol, candles in candles_by_symbol.items():
         series = {}
-        for index, candle in enumerate(candles):
+        for candle in candles:
             stamp = _parse(candle["timestamp"])
             series[stamp] = float(candle["close"])
             timeline.add(stamp)
@@ -66,7 +73,7 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
             realized += net
             active = None
 
-        todays = sorted(entries.get(stamp, []), key=lambda item: item[0])
+        todays = sorted(entries.get(stamp, []), key=lambda item: (priority[item[0]], item[0]))
         if active is None and todays:
             symbol, trade, entry_time, exit_time = todays[0]
             active = {"symbol": symbol, "trade": trade,
@@ -118,9 +125,10 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
         "net_return_pct": round(realized * 100, 4),
         "max_drawdown_pct": round(max_dd * 100, 4),
         "short_financing_cost_pct_points": round(financing_paid * 100, 4),
+        "tie_break_order": list(tie_break_order),
         "assumptions": {
             "position_limit": 1,
-            "selection": "earliest eligible entry; same-time ties sorted by symbol",
+            "selection": "earliest eligible entry; same-time ties resolved by supplied permutation",
             "sizing": "one fixed-notional unleveraged position; additive, not compounded",
             "fee_bps_per_side": fee_bps,
             "slippage_bps_per_side": slippage_bps,
