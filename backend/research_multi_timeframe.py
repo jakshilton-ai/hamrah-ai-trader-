@@ -15,7 +15,7 @@ from backtesting import run_ema_walk_forward_backtest
 from historical_market_data import aggregate_hourly_to_four_hour, fetch_coinbase_history
 
 SYMBOLS = ("BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD")
-SEGMENTS = ((730, 0), (730, 730), (365, 1460))
+SEGMENTS = ((730, 0),)
 
 
 async def load_hourly(symbol: str) -> list[dict]:
