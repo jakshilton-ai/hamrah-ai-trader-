@@ -1263,7 +1263,14 @@ async def sync_research_history(
         raise HTTPException(502, f"Historical data provider failed: {str(exc)[:240]}") from exc
 
     from market_quality import assess_candle_quality
-    quality = assess_candle_quality(candles, payload.interval)
+    interval_seconds = {"1h": 3600, "4h": 14400, "1d": 86400}[payload.interval]
+    # Older backfill segments are intentionally stale relative to wall-clock now.
+    # Validate freshness relative to the segment's own last completed candle instead.
+    segment_validation_time = (
+        datetime.fromisoformat(candles[-1]["timestamp"]) + timedelta(seconds=interval_seconds)
+        if candles else datetime.now(timezone.utc)
+    )
+    quality = assess_candle_quality(candles, payload.interval, now=segment_validation_time)
     if len(candles) < 60 or not quality["valid"]:
         raise HTTPException(422, {
             "message": "Historical data failed the quality gate.",
@@ -1277,7 +1284,12 @@ async def sync_research_history(
     if payload.interval == "1h":
         four_hour = aggregate_hourly_to_four_hour(candles)
         if len(four_hour) >= 60:
-            four_hour_quality = assess_candle_quality(four_hour, "4h")
+            four_hour_validation_time = (
+                datetime.fromisoformat(four_hour[-1]["timestamp"]) + timedelta(hours=4)
+            )
+            four_hour_quality = assess_candle_quality(
+                four_hour, "4h", now=four_hour_validation_time
+            )
             if four_hour_quality["valid"]:
                 rows_by_interval["4h"] = four_hour
 
