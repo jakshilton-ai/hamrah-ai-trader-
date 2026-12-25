@@ -1,7 +1,7 @@
 """Compare the EMA baseline with its optional slow-slope filter on public history.
 
 Research only: downloads public Coinbase daily candles and never places orders.
-No parameter fitting is performed on the evaluation folds.
+No parameter fitting is performed on the evaluation folds. Indicator calculations are causal.
 """
 from __future__ import annotations
 
