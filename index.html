@@ -1472,7 +1472,7 @@ document.addEventListener('click', async (event) => {
   for(const char of value.slice(separator+1)){
    const index=BECH32_ALPHABET.indexOf(char);if(index<0)return false;data.push(index);
   }
-  const hrp=[3,3,0,2,3].map((_,i)=>i<2?('bc'.charCodeAt(i)>>>5):0).concat([0,...[...'bc'].map(c=>c.charCodeAt(0)&31)]);
+  const hrp=[...'bc'].map(c=>c.charCodeAt(0)>>>5).concat([0,...[...'bc'].map(c=>c.charCodeAt(0)&31)]);
   const polymod=bech32Polymod(hrp.concat(data));
   const payload=data.slice(0,-6);if(payload.length<1)return false;
   const version=payload[0];if(version>16)return false;
