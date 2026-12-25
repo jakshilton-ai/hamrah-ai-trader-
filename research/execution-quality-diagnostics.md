@@ -25,6 +25,7 @@ reconstruction. The calculator continues to set
 - `POST /api/research/execution-quality/collect?symbol=BTCUSD`
 - `POST /api/research/execution-quality/collect?symbol=ETHUSD`
 - `GET /api/research/execution-quality/snapshots?symbol=BTCUSD&limit=20`
+- `GET /api/research/execution-quality/summary?symbol=BTCUSD&limit=100`
 
 All routes require the existing owner dashboard authentication. Collection
 accepts only BTCUSD/ETHUSD. Snapshot timestamps identify local receipt time,
@@ -40,4 +41,4 @@ Run from `backend`:
 ..\worker\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_execution_quality.py" -v
 ```
 
-No current prices, fees, or funding rates are embedded in tests.
+The summary compares observed spread, visible bid/ask depth and depth imbalance over stored samples; it is descriptive only and always marks execution decisions unusable. No current prices, fees, or funding rates are embedded in tests.
