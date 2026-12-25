@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from backtesting import run_ema_backtest, run_ema_holdout_backtest
+from backtesting import run_ema_backtest, run_ema_holdout_backtest, run_ema_walk_forward_backtest
 
 class BacktestTests(unittest.TestCase):
     def candles(self, count=180):
@@ -98,6 +98,28 @@ class BacktestTests(unittest.TestCase):
         self.assertGreater(result["metrics"]["max_drawdown_pct"],0)
         self.assertEqual(result["assumptions"]["drawdown"],
                          "marked each evaluation bar using close and estimated adverse liquidation cost")
+
+
+    def test_walk_forward_uses_four_disjoint_expanding_folds(self):
+        rows=self.candles(400)
+        result=run_ema_walk_forward_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        self.assertEqual(result["engine"],"HAMRAH-EMA-EXPANDING-WALK-FORWARD-v1")
+        self.assertEqual(len(result["folds"]),4)
+        self.assertTrue(result["evaluation"]["folds_are_disjoint"])
+        self.assertEqual(result["evaluation"]["out_of_sample_candles"],240)
+        for previous,current in zip(result["folds"],result["folds"][1:]):
+            self.assertEqual(previous["last_test_index"]+1,current["first_test_index"])
+        self.assertEqual(result["metrics"]["trade_count"],len(result["trades"]))
+        self.assertEqual(result["metrics"]["drawdown_aggregation"],
+                         "maximum_single_fold_drawdown; folds are evaluated independently")
+        self.assertEqual(result["benchmark"]["name"],"buy_and_hold_per_fold")
+
+    def test_walk_forward_rejects_short_fold_or_training_window(self):
+        with self.assertRaises(ValueError):
+            run_ema_walk_forward_backtest(self.candles(180),fast=8,slow=30)
+        with self.assertRaises(ValueError):
+            run_ema_walk_forward_backtest(self.candles(400),fast=8,slow=30,
+                                          initial_train_fraction=0.70,folds=8)
 
     def test_costs_are_bounded(self):
         with self.assertRaises(ValueError):
