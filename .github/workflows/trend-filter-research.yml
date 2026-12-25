@@ -1,4 +1,4 @@
-name: Portfolio tie-break sensitivity and bankruptcy-safe research
+name: Portfolio tie-break sensitivity and equity-ruin validation
 
 on:
   pull_request:
