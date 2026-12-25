@@ -85,7 +85,16 @@ async def main() -> None:
                 eligible_histories, trades, fee_bps=10.0, slippage_bps=5.0,
                 short_financing_bps_per_day=2.0, tie_break_order=list(order),
             ))
-        report["variants"][variant] = summarize_permutations(results)
+        signal_strength_result = simulate_single_slot_portfolio(
+            eligible_histories, trades, fee_bps=10.0, slippage_bps=5.0,
+            short_financing_bps_per_day=2.0,
+            tie_break_order=symbols,
+            selection_policy="signal_strength",
+        )
+        report["variants"][variant] = {
+            "all_symbol_priority_permutations": summarize_permutations(results),
+            "causal_signal_strength_policy": signal_strength_result,
+        }
     report["history_status"] = {
         symbol: value.get("status", "evaluated") for symbol, value in walk_forward.items()
     }
