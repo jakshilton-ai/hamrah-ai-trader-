@@ -1901,7 +1901,9 @@ async def paper_auto_cycle(
                         "message": "برای جلوگیری از معامله‌گری بیش‌ازحد، پس از هر ورود یک ساعت مکث اعمال می‌شود."}
         except Exception:
             pass
-    scan = await scan_strategies(x_hamrah_token=x_hamrah_token)
+    scan = await scan_strategies(
+        x_hamrah_token=x_hamrah_token, x_research_token=x_research_token
+    )
     selection = scan.get("selection") or {}
     if selection.get("mode") != "ollama_ai":
         return {"action": "ai_selection_required", "scan": scan, "monitor": monitor,
