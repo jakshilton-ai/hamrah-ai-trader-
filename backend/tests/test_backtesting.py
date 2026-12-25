@@ -148,6 +148,24 @@ class BacktestTests(unittest.TestCase):
         self.assertIn("past candles only",filtered["assumptions"]["trend_filter_rule"])
         self.assertTrue(all(t["bars_held"] >= 1 for t in filtered["trades"]))
 
+    def test_rsi_and_adx_filters_are_opt_in_and_report_assumptions(self):
+        rows=self.candles(400)
+        baseline=run_ema_walk_forward_backtest(rows,fast=8,slow=30)
+        rsi=run_ema_walk_forward_backtest(rows,fast=8,slow=30,rsi_filter=True)
+        adx=run_ema_walk_forward_backtest(rows,fast=8,slow=30,adx_filter=True)
+        self.assertFalse(baseline["assumptions"]["rsi_filter"])
+        self.assertTrue(rsi["assumptions"]["rsi_filter"])
+        self.assertEqual(rsi["assumptions"]["rsi_period"],14)
+        self.assertTrue(adx["assumptions"]["adx_filter"])
+        self.assertEqual(adx["assumptions"]["adx_min"],20.0)
+        self.assertTrue(all(x["bars_held"] >= 1 for x in rsi["trades"] + adx["trades"]))
+
+    def test_rsi_adx_reject_invalid_configuration(self):
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(),rsi_filter=True,rsi_period=2)
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(),adx_filter=True,adx_min=2)
+
     def test_trend_filter_rejects_invalid_lookback(self):
         with self.assertRaises(ValueError):
             run_ema_walk_forward_backtest(self.candles(400),fast=8,slow=30,
