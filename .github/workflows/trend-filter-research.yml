@@ -5,6 +5,9 @@ on:
     paths:
       - "backend/backtesting.py"
       - "backend/research_multi_timeframe.py"
+      - "backend/strategy_family_backtest.py"
+      - "backend/research_strategy_families.py"
+      - "backend/tests/test_strategy_family_research.py"
       - "backend/tests/test_backtesting.py"
       - "backend/historical_market_data.py"
       - "backend/research_trend_filter_comparison.py"
@@ -35,6 +38,8 @@ jobs:
         run: python research_trend_filter_comparison.py
       - name: Evaluate 1h execution with fully closed 4h confirmation
         run: python research_multi_timeframe.py
+      - name: Benchmark fixed-rule Donchian and Bollinger strategy families
+        run: python research_strategy_families.py
       - name: Evaluate single-slot multi-asset portfolio risk
         run: python research_portfolio_risk.py
       - name: Upload comparison report
@@ -45,5 +50,6 @@ jobs:
           path: |
             backend/*comparison.json
             backend/multi-timeframe-research.json
+            backend/strategy-family-benchmark.json
           if-no-files-found: warn
           retention-days: 14
