@@ -535,3 +535,52 @@ class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(response.status_code, 401)
         self.assertNotIn("hamrah_owner_session", response.headers.get("set-cookie", ""))
+
+
+class WorkerPaperDecisionAccessTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.original_settings = (api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH)
+        api.DATABASE_URL = ""
+        api.USE_POSTGRES = False
+        api.DB_PATH = str(Path(self.tmp.name) / "worker_paper_decision.sqlite3")
+        api.init_db()
+        self.env_patcher = patch.dict(
+            "os.environ",
+            {
+                "AI_DASHBOARD_TOKEN": "worker-paper-owner-token",
+                "AI_WORKER_TOKEN": "worker-paper-worker-token",
+            },
+        )
+        self.env_patcher.start()
+        self.client = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=api.app),
+            base_url="http://test",
+        )
+
+    async def asyncTearDown(self):
+        await self.client.aclose()
+        self.env_patcher.stop()
+        api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH = self.original_settings
+        self.tmp.cleanup()
+
+    async def test_worker_can_request_proposal_but_cannot_unlock_owner_apis(self):
+        with patch.object(api, "monitor_paper_trades", new=AsyncMock(return_value={
+            "checked": 0, "closed": [], "failed": [], "skipped": [], "healthy": True,
+        })), patch.object(api, "scan_strategies", new=AsyncMock(return_value={
+            "selection": {"mode": "no_eligible_candidate"}, "best": None,
+        })):
+            response = await self.client.post(
+                "/api/paper/auto-cycle",
+                headers={"X-Research-Token": "worker-paper-worker-token"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["action"], "ai_selection_required")
+        self.assertNotIn("paper_trade_created", response.json())
+
+        owner_only = await self.client.get(
+            "/api/risk/config",
+            headers={"X-Research-Token": "worker-paper-worker-token"},
+        )
+        self.assertEqual(owner_only.status_code, 401)
