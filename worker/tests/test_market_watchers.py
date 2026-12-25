@@ -1258,11 +1258,11 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
         fake = FakeClient()
         persist = AsyncMock(return_value=True)
         original_status = dict(mw.STATUS)
-        with patch.object(mw, "TOKEN", "worker-test-token"), \\
-             patch.object(mw, "API_BASE", "https://api.example.test"), \\
-             patch.object(mw.httpx, "AsyncClient", return_value=fake), \\
-             patch.object(mw, "_persist", new=persist):
-            result = await mw.autonomous_research_cycle()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=fake):
+                    with patch.object(mw, "_persist", new=persist):
+                        result = await mw.autonomous_research_cycle()
 
         self.assertEqual(len(fake.calls), 6)
         self.assertEqual(persist.await_count, 6)
@@ -1295,8 +1295,8 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
                 return False
             async def post(self, *args, **kwargs):
                 return FakeResponse()
-        with patch.object(mw, "TOKEN", "worker-test-token"), \\
-             patch.object(mw, "API_BASE", "https://api.example.test"), \\
-             patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
-            with self.assertRaisesRegex(RuntimeError, "research-only policy"):
-                await mw.autonomous_research_cycle()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with self.assertRaisesRegex(RuntimeError, "research-only policy"):
+                        await mw.autonomous_research_cycle()
