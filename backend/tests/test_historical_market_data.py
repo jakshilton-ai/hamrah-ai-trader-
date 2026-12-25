@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from historical_market_data import (
     aggregate_hourly_to_four_hour,
     build_time_windows,
+    history_bounds,
     normalize_coinbase_rows,
 )
 
@@ -19,6 +20,15 @@ class HistoricalMarketDataTests(unittest.TestCase):
         self.assertTrue(all(left[1] == right[0] for left, right in zip(windows, windows[1:])))
         self.assertTrue(all((right - left) // granularity <= 299 for left, right in windows))
         self.assertEqual(len(windows), 3)
+
+    def test_history_segments_are_contiguous_and_bounded_to_five_years(self):
+        now_epoch = 1_800_000_000
+        start_recent, end_recent = history_bounds(now_epoch, 365, 0, 3600)
+        start_older, end_older = history_bounds(now_epoch, 365, 365, 3600)
+        self.assertEqual(end_older, start_recent)
+        self.assertLess(start_older, end_older)
+        with self.assertRaises(ValueError):
+            history_bounds(now_epoch, 730, 1200, 3600)
 
     def test_coinbase_rows_are_normalized_sorted_and_deduplicated(self):
         start = 1_700_000_000 // 3600 * 3600
