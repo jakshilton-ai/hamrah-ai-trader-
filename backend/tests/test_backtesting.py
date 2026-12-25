@@ -116,6 +116,13 @@ class BacktestTests(unittest.TestCase):
         self.assertFalse(result["assumptions"]["short_costs_included"])
         self.assertIn("financing costs are not modeled",result["assumptions"]["short_costs_note"])
 
+    def test_walk_forward_never_records_zero_duration_final_bar_trade(self):
+        rows=self.candles(400)
+        result=run_ema_walk_forward_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        self.assertTrue(result["trades"])
+        self.assertTrue(all(t["bars_held"] >= 1 for t in result["trades"]))
+        self.assertTrue(all(t["exit_index"] > t["entry_index"] for t in result["trades"]))
+
     def test_walk_forward_rejects_short_fold_or_training_window(self):
         with self.assertRaises(ValueError):
             run_ema_walk_forward_backtest(self.candles(180),fast=8,slow=30)
