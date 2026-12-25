@@ -31,7 +31,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from backtesting import run_ema_holdout_backtest, run_ema_walk_forward_backtest
-from historical_market_data import fetch_coinbase_history
+from historical_market_data import fetch_coinbase_history, aggregate_hourly_to_four_hour
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
@@ -408,7 +408,8 @@ class BacktestRequest(APIInputModel):
 class HistorySyncRequest(APIInputModel):
     symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
     interval: Literal["1h", "4h", "1d"] = "1h"
-    days: int = Field(default=1095, ge=60, le=1825)
+    days: int = Field(default=365, ge=60, le=730)
+    end_days_ago: int = Field(default=0, ge=0, le=1460)
 
 
 def assess_risk(data: RiskRequest) -> dict:
@@ -1251,8 +1252,13 @@ async def sync_research_history(
 ):
     """Owner-only paginated read-only candle backfill; no order or wallet operations."""
     authorize_dashboard(x_hamrah_token)
+    if payload.days + payload.end_days_ago > 1825:
+        raise HTTPException(422, "Historical segment must end within five years.")
     try:
-        candles = await fetch_coinbase_history(payload.symbol, payload.interval, payload.days)
+        candles = await fetch_coinbase_history(
+            payload.symbol, payload.interval, payload.days,
+            end_days_ago=payload.end_days_ago
+        )
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(502, f"Historical data provider failed: {str(exc)[:240]}") from exc
 
@@ -1266,12 +1272,23 @@ async def sync_research_history(
 
     source = "Coinbase Exchange public historical candles"
     updated_at = now_iso()
-    values = [
-        (payload.symbol, payload.interval, candle["timestamp"],
-         candle["open"], candle["high"], candle["low"], candle["close"],
-         candle.get("volume", 0.0), source, updated_at)
-        for candle in candles
-    ]
+    rows_by_interval = {payload.interval: candles}
+    # A single 1h import also creates aligned 4h bars, avoiding a second provider backfill.
+    if payload.interval == "1h":
+        four_hour = aggregate_hourly_to_four_hour(candles)
+        if len(four_hour) >= 60:
+            four_hour_quality = assess_candle_quality(four_hour, "4h")
+            if four_hour_quality["valid"]:
+                rows_by_interval["4h"] = four_hour
+
+    values = []
+    for interval_name, rows in rows_by_interval.items():
+        values.extend(
+            (payload.symbol, interval_name, candle["timestamp"],
+             candle["open"], candle["high"], candle["low"], candle["close"],
+             candle.get("volume", 0.0), source, updated_at)
+            for candle in rows
+        )
     with db() as con:
         con.executemany(
             """INSERT INTO historical_market_candles
@@ -1283,16 +1300,19 @@ async def sync_research_history(
                  source=excluded.source, updated_at=excluded.updated_at""",
             values
         )
-        total = con.execute(
-            "SELECT COUNT(*) AS count FROM historical_market_candles WHERE symbol=? AND interval=?",
-            (payload.symbol, payload.interval)
-        ).fetchone()["count"]
+        totals = {}
+        for interval_name in rows_by_interval:
+            totals[interval_name] = con.execute(
+                "SELECT COUNT(*) AS count FROM historical_market_candles WHERE symbol=? AND interval=?",
+                (payload.symbol, interval_name)
+            ).fetchone()["count"]
     return {
-        "stored": len(values), "total_stored": total,
+        "stored_by_interval": {name: len(rows) for name, rows in rows_by_interval.items()},
+        "total_stored_by_interval": totals,
         "symbol": payload.symbol, "interval": payload.interval,
-        "requested_days": payload.days, "oldest": candles[0]["timestamp"],
-        "newest": candles[-1]["timestamp"], "source": source,
-        "quality": quality, "live_trading": False,
+        "requested_days": payload.days, "end_days_ago": payload.end_days_ago,
+        "oldest": candles[0]["timestamp"], "newest": candles[-1]["timestamp"],
+        "source": source, "quality": quality, "live_trading": False,
         "notice": "Historical candles are stored for research only; no orders are created."
     }
 
