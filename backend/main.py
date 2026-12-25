@@ -1575,6 +1575,14 @@ async def autonomous_market_research(
         quality = assess_candle_quality(candles, payload.interval)
         data_source = "HAMRAH persistent historical candle store"
         history_mode = "persistent"
+
+        # Refresh only when staleness is the sole quality issue.
+        if not quality.get("valid") and quality.get("issues") == ["latest candle is stale"]:
+            candles_result = await market_klines(payload.symbol, payload.interval, 512)
+            candles = candles_result["candles"]
+            quality = candles_result.get("quality") or {}
+            data_source = candles_result["source"]
+            history_mode = "recent_provider_fallback"
     else:
         candles_result = await market_klines(payload.symbol, payload.interval, 512)
         candles = candles_result["candles"]

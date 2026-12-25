@@ -400,6 +400,81 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
         api.DATABASE_URL, api.USE_POSTGRES, api.DB_PATH = self.original_settings
         self.tmp.cleanup()
 
+    def _insert_autonomous_research_candles(self, malformed=False):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(days=40)
+        rows = []
+        for i in range(300):
+            stamp = (start + timedelta(hours=i)).isoformat()
+            opening = 100.0 + i * 0.1
+            closing = opening + 0.05
+            high = opening - 1.0 if malformed and i == 0 else closing + 0.1
+            rows.append((
+                "BTCUSD", "1h", stamp, opening, high,
+                opening - 0.1, closing, 10.0, "unit-test", stamp,
+            ))
+        with api.db() as con:
+            con.executemany(
+                """INSERT INTO historical_market_candles
+                (symbol, interval, candle_time, open, high, low, close,
+                 volume, source, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                rows,
+            )
+
+    async def test_autonomous_research_refreshes_history_when_only_stale(self):
+        from datetime import datetime, timedelta, timezone
+
+        self._insert_autonomous_research_candles()
+        now = datetime.now(timezone.utc)
+        fresh = []
+        start = now - timedelta(hours=300)
+        for i in range(300):
+            opening = 100.0 + i * 0.1
+            fresh.append({
+                "timestamp": (start + timedelta(hours=i)).isoformat(),
+                "open": opening, "high": opening + 0.2,
+                "low": opening - 0.2, "close": opening + 0.05,
+                "volume": 10.0,
+            })
+
+        with patch.object(api, "market_klines", new=AsyncMock(return_value={
+            "candles": fresh,
+            "quality": {"valid": True, "issues": [], "score": 100},
+            "source": "Kraken public OHLC",
+        })) as market_mock, patch.object(
+            api, "run_autonomous_ema_research",
+            return_value={"action": "wait", "reason": "test"},
+        ):
+            response = await self.client.post(
+                "/api/research/autonomous",
+                headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+                json={"symbol": "BTCUSD", "interval": "1h"},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["history_mode"], "recent_provider_fallback")
+        self.assertEqual(body["data_source"], "Kraken public OHLC")
+        self.assertTrue(body["research_only"])
+        self.assertEqual(market_mock.await_count, 1)
+        self.assertNotIn("paper_trade_created", body)
+
+    async def test_autonomous_research_rejects_structurally_invalid_history(self):
+        self._insert_autonomous_research_candles(malformed=True)
+
+        with patch.object(api, "market_klines", new=AsyncMock()) as market_mock:
+            response = await self.client.post(
+                "/api/research/autonomous",
+                headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+                json={"symbol": "BTCUSD", "interval": "1h"},
+            )
+
+        self.assertEqual(response.status_code, 422, response.text)
+        market_mock.assert_not_awaited()
+
     async def test_research_memory_requires_owner_token(self):
         response = await self.client.get("/api/research/memory")
         self.assertEqual(response.status_code, 401)
