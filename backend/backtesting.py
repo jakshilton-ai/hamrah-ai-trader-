@@ -303,6 +303,8 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "fee_bps_per_side": fee_bps, "slippage_bps_per_side": slippage_bps,
             "max_hold_bars": max_hold_bars,
             "timeout_reentry": "same direction remains blocked until the EMA regime changes",
+            "short_costs_included": False,
+            "short_costs_note": "Borrow, funding, and perpetual-swap financing costs are not modeled; short-side results are indicative only.",
         },
         "notice": "Walk-forward research only; no paper/live orders. Short borrow, funding, and perpetual-swap financing costs are excluded; short-side results are indicative only. No future profitability is implied.",
     }
