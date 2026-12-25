@@ -1693,13 +1693,17 @@ async def autonomous_research_cycle() -> dict:
                     "summary": summary, "fingerprint": fingerprint,
                     "data": result,
                 }
-                stored += int(await _persist(record))
+                was_stored = await _persist(record)
+                stored += int(was_stored)
                 results.append({
                     "symbol": symbol, "interval": timeframe,
                     "regime": result.get("regime", {}).get("regime"),
                     "decision": result.get("decision"),
                     "status": result.get("status"),
-                    "stored": True,
+                    "stored": bool(was_stored),
+                    "storage_status": (
+                        "newly_stored" if was_stored else "already_present"
+                    ),
                 })
     STATUS["autonomous_research_last_run"] = _now()
     STATUS["autonomous_research_agent"] = "active"
