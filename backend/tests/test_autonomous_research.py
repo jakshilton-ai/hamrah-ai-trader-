@@ -27,7 +27,7 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertIsNotNone(result["change_24_candles_pct"])
 
     def test_candidate_selection_uses_training_segment_and_one_untouched_holdout(self):
-        candles = sample_candles()
+        candles = sample_candles(400)
         training_calls = []
 
         def fake_walk_forward(rows, **kwargs):
@@ -55,7 +55,7 @@ class AutonomousResearchTests(unittest.TestCase):
             result = run_autonomous_ema_research(candles, symbol="BTCUSD", interval="1h")
 
         self.assertTrue(training_calls)
-        self.assertTrue(all(length == 210 for length in training_calls))
+        self.assertTrue(all(length == 280 for length in training_calls))
         self.assertEqual(result["status"], "research_candidate_passed")
         self.assertFalse(result["training"]["parameter_selection_uses_holdout"])
         self.assertTrue(result["holdout"]["untouched_until_candidate_selection"])
@@ -64,7 +64,7 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertFalse(result["live_trading"])
 
     def test_no_training_candidate_fails_closed_without_holdout(self):
-        candles = sample_candles()
+        candles = sample_candles(400)
         with patch("autonomous_research.run_ema_walk_forward_backtest", return_value={
             "metrics": {
                 "trade_count": 2, "net_return_pct": -1.0,
