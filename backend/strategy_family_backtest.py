@@ -10,8 +10,7 @@ import math
 import statistics
 
 
-def _signal(candles, index, strategy, lookback):
-    closes = [float(row["close"]) for row in candles]
+def _signal(candles, closes, index, strategy, lookback):
     close = closes[index]
     if strategy == "donchian_breakout":
         prior = candles[index - lookback:index]
@@ -119,7 +118,7 @@ def run_fixed_rule_backtest(
             max_drawdown = 1.0
 
     for signal_index in range(max(evaluation_start, lookback), evaluation_end - 1):
-        desired, upper, lower = _signal(candles, signal_index, strategy, lookback)
+        desired, upper, lower = _signal(candles, closes, signal_index, strategy, lookback)
         next_open = opens[signal_index + 1]
         exit_reason = None
         if position is not None:
