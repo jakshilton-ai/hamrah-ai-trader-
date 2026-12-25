@@ -948,6 +948,7 @@ def _agent_error_key(agent: str) -> str:
     return {
         "market_agent": "market_last_error",
         "trader_agent": "trader_last_error",
+        "autonomous_research_agent": "autonomous_research_last_error",
     }.get(agent, f"{agent}_last_error")
 
 
