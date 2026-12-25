@@ -12,6 +12,44 @@ def _ema(values, period):
     return value
 
 
+def _rsi(closes, end_index, period=14):
+    start = end_index - period
+    if start < 0:
+        return None
+    changes = [closes[i] - closes[i - 1] for i in range(start + 1, end_index + 1)]
+    gains = sum(max(change, 0.0) for change in changes) / period
+    losses = sum(max(-change, 0.0) for change in changes) / period
+    if losses == 0:
+        return 100.0 if gains > 0 else 50.0
+    relative_strength = gains / losses
+    return 100.0 - (100.0 / (1.0 + relative_strength))
+
+
+def _adx(candles, end_index, period=14):
+    start = end_index - period
+    if start < 1:
+        return None
+    plus_dm = minus_dm = true_ranges = 0.0
+    directional = []
+    for i in range(start + 1, end_index + 1):
+        high, low = float(candles[i]["high"]), float(candles[i]["low"])
+        prev_high, prev_low = float(candles[i - 1]["high"]), float(candles[i - 1]["low"])
+        prev_close = float(candles[i - 1]["close"])
+        up_move, down_move = high - prev_high, prev_low - low
+        p_dm = up_move if up_move > down_move and up_move > 0 else 0.0
+        m_dm = down_move if down_move > up_move and down_move > 0 else 0.0
+        tr = max(high - low, abs(high - prev_close), abs(low - prev_close))
+        plus_dm += p_dm
+        minus_dm += m_dm
+        true_ranges += tr
+        directional.append((p_dm, m_dm, tr))
+    if true_ranges <= 0:
+        return 0.0
+    plus_di, minus_di = 100 * plus_dm / true_ranges, 100 * minus_dm / true_ranges
+    denominator = plus_di + minus_di
+    return 0.0 if denominator == 0 else 100 * abs(plus_di - minus_di) / denominator
+
+
 def _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars):
     if not 5 <= fast < slow <= 200:
         raise ValueError("EMA periods must satisfy 5 <= fast < slow <= 200")
@@ -37,7 +75,8 @@ def _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars):
 def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                      slippage_bps=5.0, max_hold_bars=48,
                      evaluation_start_index=None, trend_filter=False,
-                     trend_lookback=10):
+                     trend_lookback=10, rsi_filter=False, adx_filter=False,
+                     rsi_period=14, adx_period=14, adx_min=20.0):
     opens, closes = _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars)
     if evaluation_start_index is None:
         evaluation_start_index = slow
@@ -50,6 +89,23 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         raise ValueError("trend_filter must be a boolean")
     if not isinstance(trend_lookback, int) or not 2 <= trend_lookback <= 50:
         raise ValueError("trend_lookback must be an integer between 2 and 50")
+
+    if not isinstance(rsi_filter, bool) or not isinstance(adx_filter, bool):
+        raise ValueError("rsi_filter and adx_filter must be booleans")
+    if not isinstance(rsi_period, int) or not 5 <= rsi_period <= 50:
+        raise ValueError("rsi_period must be an integer between 5 and 50")
+    if not isinstance(adx_period, int) or not 5 <= adx_period <= 50:
+        raise ValueError("adx_period must be an integer between 5 and 50")
+    if not isinstance(adx_min, (int, float)) or not 5 <= adx_min <= 50:
+        raise ValueError("adx_min must be between 5 and 50")
+    if rsi_filter or adx_filter:
+        for row in candles:
+            try:
+                high, low = float(row["high"]), float(row["low"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("RSI/ADX filters require numeric high and low") from exc
+            if not math.isfinite(high) or not math.isfinite(low) or high < low:
+                raise ValueError("Candle high/low must be finite and high >= low")
 
     cost = (fee_bps + slippage_bps) / 10000.0
     realized_equity = 1.0
@@ -116,6 +172,15 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                 if regime == 0 or slope_direction != regime:
                     desired = 0
 
+        if desired and rsi_filter:
+            rsi_value = _rsi(closes, signal_index, rsi_period)
+            if rsi_value is None or (desired == 1 and rsi_value <= 50) or (desired == -1 and rsi_value >= 50):
+                desired = 0
+        if desired and adx_filter:
+            adx_value = _adx(candles, signal_index, adx_period)
+            if adx_value is None or adx_value < adx_min:
+                desired = 0
+
         # A timed-out direction stays blocked until the EMA regime actually changes.
         if blocked_side and desired != blocked_side:
             blocked_side = 0
@@ -176,6 +241,11 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "trend_filter": trend_filter,
             "trend_lookback_bars": trend_lookback if trend_filter else None,
             "trend_filter_rule": "EMA slow slope must agree with EMA fast/slow regime; past candles only" if trend_filter else "disabled",
+            "rsi_filter": rsi_filter, "rsi_period": rsi_period if rsi_filter else None,
+            "rsi_rule": "long only when RSI > 50; short only when RSI < 50" if rsi_filter else "disabled",
+            "adx_filter": adx_filter, "adx_period": adx_period if adx_filter else None,
+            "adx_min": adx_min if adx_filter else None,
+            "adx_rule": "require ADX >= threshold; rolling directional-strength estimate" if adx_filter else "disabled",
             "position": "one fixed-notional, unleveraged position; returns are additive, not compounded",
             "fee_bps_per_side": fee_bps,
             "slippage_bps_per_side": slippage_bps,
@@ -192,7 +262,9 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
 
 def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                              slippage_bps=5.0, max_hold_bars=48, test_fraction=0.30,
-                             trend_filter=False, trend_lookback=10):
+                             trend_filter=False, trend_lookback=10,
+                             rsi_filter=False, adx_filter=False,
+                             rsi_period=14, adx_period=14, adx_min=20.0):
     """Evaluate only the chronological holdout tail; earlier candles warm indicators."""
     if not 0.20 <= test_fraction <= 0.40:
         raise ValueError("test_fraction must be between 0.20 and 0.40")
@@ -204,7 +276,9 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         candles, fast=fast, slow=slow, fee_bps=fee_bps,
         slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
         evaluation_start_index=split_index, trend_filter=trend_filter,
-        trend_lookback=trend_lookback,
+        trend_lookback=trend_lookback, rsi_filter=rsi_filter,
+        adx_filter=adx_filter, rsi_period=rsi_period,
+        adx_period=adx_period, adx_min=adx_min,
     )
     result["evaluation"] = {
         "method": "chronological_holdout",
@@ -246,7 +320,9 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
 def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                                   slippage_bps=5.0, max_hold_bars=48,
                                   folds=4, initial_train_fraction=0.40,
-                                  trend_filter=False, trend_lookback=10):
+                                  trend_filter=False, trend_lookback=10,
+                                  rsi_filter=False, adx_filter=False,
+                                  rsi_period=14, adx_period=14, adx_min=20.0):
     """Expanding-window walk-forward evaluation; each OOS candle belongs to one fold."""
     if not isinstance(folds, int) or not 2 <= folds <= 8:
         raise ValueError("folds must be an integer between 2 and 8")
@@ -271,7 +347,9 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             candles[:end], fast=fast, slow=slow, fee_bps=fee_bps,
             slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
             evaluation_start_index=start, trend_filter=trend_filter,
-            trend_lookback=trend_lookback,
+            trend_lookback=trend_lookback, rsi_filter=rsi_filter,
+            adx_filter=adx_filter, rsi_period=rsi_period,
+            adx_period=adx_period, adx_min=adx_min,
         )
         all_trades.extend([{**trade, "fold": fold_index + 1} for trade in result["trades"]])
         fold_strategy = float(result["metrics"]["net_return_pct"])
@@ -335,6 +413,11 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             "trend_filter": trend_filter,
             "trend_lookback_bars": trend_lookback if trend_filter else None,
             "trend_filter_rule": "EMA slow slope must agree with EMA fast/slow regime; past candles only" if trend_filter else "disabled",
+            "rsi_filter": rsi_filter, "rsi_period": rsi_period if rsi_filter else None,
+            "rsi_rule": "long only when RSI > 50; short only when RSI < 50" if rsi_filter else "disabled",
+            "adx_filter": adx_filter, "adx_period": adx_period if adx_filter else None,
+            "adx_min": adx_min if adx_filter else None,
+            "adx_rule": "require ADX >= threshold; rolling directional-strength estimate" if adx_filter else "disabled",
             "position": "one fixed-notional, unleveraged position per fold; no compounding",
             "fee_bps_per_side": fee_bps, "slippage_bps_per_side": slippage_bps,
             "max_hold_bars": max_hold_bars,
