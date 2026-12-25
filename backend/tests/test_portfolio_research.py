@@ -72,6 +72,21 @@ class PortfolioResearchTests(unittest.TestCase):
         self.assertAlmostEqual(result["short_financing_cost_pct_points"], 0.06, places=4)
         self.assertLess(result["net_return_pct"], -2.9703)
 
+
+    def test_simulation_stops_after_equity_is_wiped_out(self):
+        rows = self.candles()
+        trades = {"BTCUSD": [
+            {"side": "short", "entry_index": 1, "exit_index": 2,
+             "entry_price": 101.0, "exit_price": 102.0, "net_return_pct": -120.0},
+            {"side": "long", "entry_index": 3, "exit_index": 4,
+             "entry_price": 103.0, "exit_price": 104.0, "net_return_pct": 5.0},
+        ]}
+        result = simulate_single_slot_portfolio({"BTCUSD": rows}, trades)
+        self.assertTrue(result["bankrupt"])
+        self.assertEqual(result["net_return_pct"], -100.0)
+        self.assertEqual(result["max_drawdown_pct"], 100.0)
+        self.assertEqual(result["trade_count"], 1)
+
     def test_invalid_trade_interval_is_rejected(self):
         rows = self.candles()
         with self.assertRaises(ValueError):
