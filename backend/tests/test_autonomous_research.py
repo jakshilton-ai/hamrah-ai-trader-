@@ -38,7 +38,7 @@ class AutonomousResearchTests(unittest.TestCase):
             }}
 
         def fake_holdout(rows, **kwargs):
-            self.assertEqual(len(rows), 300)
+            self.assertEqual(len(rows), 400)
             self.assertAlmostEqual(kwargs["test_fraction"], 0.30)
             return {
                 "metrics": {
