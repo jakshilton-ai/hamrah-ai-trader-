@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
+from datetime import datetime, timedelta
 
 
 def _ema(values, period):
@@ -68,6 +70,28 @@ def _atr(candles, end_index, period=14):
     return value if math.isfinite(value) and value > 0 else None
 
 
+def _prepare_higher_timeframe(candles, interval_seconds):
+    if not isinstance(interval_seconds, int) or interval_seconds <= 0:
+        raise ValueError("higher_timeframe_seconds must be a positive integer")
+    closes, close_times = [], []
+    previous_time = None
+    for row in candles:
+        try:
+            stamp = datetime.fromisoformat(row["timestamp"].replace("Z", "+00:00"))
+            close = float(row["close"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("Higher-timeframe candles require ISO timestamps and numeric closes") from exc
+        if not math.isfinite(close) or close <= 0:
+            raise ValueError("Higher-timeframe closes must be finite and positive")
+        close_time = stamp + timedelta(seconds=interval_seconds)
+        if previous_time is not None and close_time <= previous_time:
+            raise ValueError("Higher-timeframe candles must be strictly chronological")
+        closes.append(close)
+        close_times.append(close_time)
+        previous_time = close_time
+    return closes, close_times
+
+
 def _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars):
     if not 5 <= fast < slow <= 200:
         raise ValueError("EMA periods must satisfy 5 <= fast < slow <= 200")
@@ -94,7 +118,9 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                      slippage_bps=5.0, max_hold_bars=48,
                      evaluation_start_index=None, trend_filter=False,
                      trend_lookback=10, rsi_filter=False, adx_filter=False,
-                     rsi_period=14, adx_period=14, adx_min=20.0):
+                     rsi_period=14, adx_period=14, adx_min=20.0,
+                     higher_timeframe_candles=None, higher_timeframe_seconds=14400,
+                     base_timeframe_seconds=3600):
     opens, closes = _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars)
     if evaluation_start_index is None:
         evaluation_start_index = slow
@@ -124,6 +150,14 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                 raise ValueError("RSI/ADX filters require numeric high and low") from exc
             if not math.isfinite(high) or not math.isfinite(low) or high < low:
                 raise ValueError("Candle high/low must be finite and high >= low")
+
+    htf_closes = htf_close_times = None
+    if higher_timeframe_candles is not None:
+        htf_closes, htf_close_times = _prepare_higher_timeframe(
+            higher_timeframe_candles, higher_timeframe_seconds
+        )
+        if not isinstance(base_timeframe_seconds, int) or base_timeframe_seconds <= 0:
+            raise ValueError("base_timeframe_seconds must be a positive integer")
 
     cost = (fee_bps + slippage_bps) / 10000.0
     realized_equity = 1.0
@@ -189,6 +223,24 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                     -1 if slow_value < prior_slow else 0
                 )
                 if regime == 0 or slope_direction != regime:
+                    desired = 0
+
+        if desired and htf_closes is not None:
+            try:
+                signal_close_time = datetime.fromisoformat(
+                    candles[signal_index]["timestamp"].replace("Z", "+00:00")
+                ) + timedelta(seconds=base_timeframe_seconds)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ValueError("Base candles require ISO timestamps for higher-timeframe filtering") from exc
+            closed_count = bisect_right(htf_close_times, signal_close_time)
+            if closed_count < max(60, 50 + 2):
+                desired = 0
+            else:
+                htf_history = htf_closes[:closed_count]
+                htf_fast = _ema(htf_history[-150:], 20)
+                htf_slow = _ema(htf_history[-150:], 50)
+                htf_regime = 1 if htf_fast > htf_slow else (-1 if htf_fast < htf_slow else 0)
+                if htf_regime != desired:
                     desired = 0
 
         if desired and rsi_filter:
@@ -264,6 +316,11 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         "assumptions": {
             "signal": "EMA regime evaluated at candle close; fills at next candle open",
             "trend_filter": trend_filter,
+            "higher_timeframe_filter": higher_timeframe_candles is not None,
+            "higher_timeframe_seconds": higher_timeframe_seconds if higher_timeframe_candles is not None else None,
+            "higher_timeframe_filter": htf_closes is not None,
+            "higher_timeframe_rule": "require EMA20/50 regime alignment on the most recent fully closed higher-timeframe candle; no partial candle or future data" if htf_closes is not None else "disabled",
+            "higher_timeframe_seconds": higher_timeframe_seconds if htf_closes is not None else None,
             "trend_lookback_bars": trend_lookback if trend_filter else None,
             "trend_filter_rule": "EMA slow slope must agree with EMA fast/slow regime; past candles only" if trend_filter else "disabled",
             "rsi_filter": rsi_filter, "rsi_period": rsi_period if rsi_filter else None,
@@ -347,7 +404,9 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
                                   folds=4, initial_train_fraction=0.40,
                                   trend_filter=False, trend_lookback=10,
                                   rsi_filter=False, adx_filter=False,
-                                  rsi_period=14, adx_period=14, adx_min=20.0):
+                                  rsi_period=14, adx_period=14, adx_min=20.0,
+                                  higher_timeframe_candles=None, higher_timeframe_seconds=14400,
+                                  base_timeframe_seconds=3600):
     """Expanding-window walk-forward evaluation; each OOS candle belongs to one fold."""
     if not isinstance(folds, int) or not 2 <= folds <= 8:
         raise ValueError("folds must be an integer between 2 and 8")
@@ -375,6 +434,9 @@ def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
             trend_lookback=trend_lookback, rsi_filter=rsi_filter,
             adx_filter=adx_filter, rsi_period=rsi_period,
             adx_period=adx_period, adx_min=adx_min,
+            higher_timeframe_candles=higher_timeframe_candles,
+            higher_timeframe_seconds=higher_timeframe_seconds,
+            base_timeframe_seconds=base_timeframe_seconds,
         )
         all_trades.extend([{**trade, "fold": fold_index + 1} for trade in result["trades"]])
         fold_strategy = float(result["metrics"]["net_return_pct"])
