@@ -86,7 +86,10 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         })
         position = None
 
-    for signal_index in range(evaluation_start_index, len(candles) - 1):
+    # The next-open fill must have at least one later candle close for
+    # valuation/exit. Exclude the penultimate signal bar so a position
+    # cannot be opened on the final candle and immediately closed at its close.
+    for signal_index in range(evaluation_start_index, len(candles) - 2):
         history = closes[:signal_index + 1]
         fast_value = _ema(history[-max(slow * 3, fast):], fast)
         slow_value = _ema(history[-slow * 3:], slow)
