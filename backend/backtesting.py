@@ -209,3 +209,98 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
     result["engine"] = "HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v2"
     result["notice"] = "ارزیابی خارج از نمونه زمانی است؛ معیارها فقط از بخش پایانی محاسبه می‌شوند. پارامترها روی این نمونه بهینه نشده‌اند؛ نتیجه تضمین آینده نیست و سفارش ایجاد نمی‌کند."
     return result
+
+
+def run_ema_walk_forward_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
+                                  slippage_bps=5.0, max_hold_bars=48,
+                                  folds=4, initial_train_fraction=0.40):
+    """Expanding-window walk-forward evaluation; each OOS candle belongs to one fold."""
+    if not isinstance(folds, int) or not 2 <= folds <= 8:
+        raise ValueError("folds must be an integer between 2 and 8")
+    if not 0.30 <= initial_train_fraction <= 0.70:
+        raise ValueError("initial_train_fraction must be between 0.30 and 0.70")
+    _validate(candles, fast, slow, fee_bps, slippage_bps, max_hold_bars)
+    count = len(candles)
+    first_test = int(count * initial_train_fraction)
+    if first_test < max(60, slow + 2):
+        raise ValueError("Initial training window is too short for the selected slow EMA")
+    if (count - first_test) // folds < 30:
+        raise ValueError("Each walk-forward test fold must contain at least 30 candles")
+
+    cost = (fee_bps + slippage_bps) / 10000.0
+    fold_results, all_trades = [], []
+    strategy_return = benchmark_return = worst_fold_drawdown = 0.0
+
+    for fold_index in range(folds):
+        start = first_test + ((count - first_test) * fold_index // folds)
+        end = first_test + ((count - first_test) * (fold_index + 1) // folds)
+        result = run_ema_backtest(
+            candles[:end], fast=fast, slow=slow, fee_bps=fee_bps,
+            slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
+            evaluation_start_index=start,
+        )
+        all_trades.extend([{**trade, "fold": fold_index + 1} for trade in result["trades"]])
+        fold_strategy = float(result["metrics"]["net_return_pct"])
+        entry_index = start + 1
+        benchmark_entry = float(candles[entry_index]["open"]) * (1 + cost)
+        benchmark_exit = float(candles[end - 1]["close"]) * (1 - cost)
+        fold_benchmark = (benchmark_exit / benchmark_entry - 1) * 100
+        strategy_return += fold_strategy
+        benchmark_return += fold_benchmark
+        worst_fold_drawdown = max(worst_fold_drawdown, float(result["metrics"]["max_drawdown_pct"]))
+        fold_results.append({
+            "fold": fold_index + 1, "training_candles": start,
+            "out_of_sample_candles": end - start,
+            "first_test_index": start, "last_test_index": end - 1,
+            "trade_count": result["metrics"]["trade_count"],
+            "win_rate_pct": result["metrics"]["win_rate_pct"],
+            "net_return_pct": round(fold_strategy, 4),
+            "max_drawdown_pct": result["metrics"]["max_drawdown_pct"],
+            "profit_factor": result["metrics"]["profit_factor"],
+            "buy_hold_return_pct": round(fold_benchmark, 4),
+        })
+
+    returns = [trade["net_return_pct"] / 100 for trade in all_trades]
+    wins, losses = [x for x in returns if x > 0], [x for x in returns if x < 0]
+    gross_profit, gross_loss = sum(wins), abs(sum(losses))
+    trade_count = len(all_trades)
+    return {
+        "engine": "HAMRAH-EMA-EXPANDING-WALK-FORWARD-v1",
+        "trades": all_trades, "folds": fold_results,
+        "metrics": {
+            "trade_count": trade_count,
+            "win_rate_pct": round(len(wins) / trade_count * 100, 2) if trade_count else 0.0,
+            "net_return_pct": round(strategy_return, 4),
+            "max_drawdown_pct": round(worst_fold_drawdown, 4),
+            "drawdown_aggregation": "maximum_single_fold_drawdown; folds are evaluated independently",
+            "profit_factor": round(gross_profit / gross_loss, 4) if gross_loss else (None if not wins else "infinity"),
+            "expectancy_pct": round(sum(returns) / trade_count * 100, 6) if trade_count else 0.0,
+            "gross_profit_pct": round(gross_profit * 100, 4),
+            "gross_loss_pct": round(gross_loss * 100, 4),
+            "minimum_trade_sample_met": trade_count >= 100,
+        },
+        "benchmark": {
+            "name": "buy_and_hold_per_fold", "net_return_pct": round(benchmark_return, 4),
+            "same_fold_windows": True, "round_trip_cost_bps": round(2 * (fee_bps + slippage_bps), 4),
+        },
+        "comparison": {
+            "strategy_minus_buy_hold_pct_points": round(strategy_return - benchmark_return, 4),
+            "outperformed_buy_and_hold": strategy_return > benchmark_return,
+        },
+        "evaluation": {
+            "method": "expanding_window_walk_forward", "fold_count": folds,
+            "initial_training_candles": first_test, "out_of_sample_candles": count - first_test,
+            "out_of_sample_fraction_pct": round((count - first_test) / count * 100, 2),
+            "parameter_fitting": False, "folds_are_disjoint": True,
+            "minimum_trade_target": 100, "minimum_trade_target_met": trade_count >= 100,
+            "note": "Each fold uses only preceding history for EMA warm-up; OOS windows are disjoint. Returns are fixed-notional additive, not compounded. Drawdown is the worst independent fold, not a continuous portfolio drawdown.",
+        },
+        "assumptions": {
+            "signal": "EMA regime evaluated at candle close; fills at next candle open",
+            "position": "one fixed-notional, unleveraged position per fold; no compounding",
+            "fee_bps_per_side": fee_bps, "slippage_bps_per_side": slippage_bps,
+            "max_hold_bars": max_hold_bars,
+            "timeout_reentry": "same direction remains blocked until the EMA regime changes",
+        },
+        "notice": "Walk-forward research only; it does not create paper or live orders and does not establish future profitability.",
+    }
