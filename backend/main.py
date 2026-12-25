@@ -37,6 +37,7 @@ from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
 from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias, volume_ratio
+from order_book_collector import collect_public_order_book, PRODUCTS as EXECUTION_BOOK_PRODUCTS
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -249,6 +250,12 @@ def init_db() -> None:
             volume DOUBLE PRECISION NOT NULL, source TEXT NOT NULL,
             updated_at TEXT NOT NULL,
             PRIMARY KEY (symbol, interval, candle_time)
+        )""")
+        con.execute(f"""CREATE TABLE IF NOT EXISTS execution_order_book_snapshots (
+            id {snapshot_id_type}, snapshot_key TEXT NOT NULL UNIQUE,
+            symbol TEXT NOT NULL, exchange TEXT NOT NULL, product_id TEXT NOT NULL,
+            observed_at TEXT NOT NULL, timestamp_basis TEXT NOT NULL,
+            snapshot_json TEXT NOT NULL, created_at TEXT NOT NULL
         )""")
         con.execute("CREATE INDEX IF NOT EXISTS historical_candles_lookup ON historical_market_candles (symbol, interval, candle_time)")
         additions = (("take_profit", "DOUBLE PRECISION" if USE_POSTGRES else "REAL"),
@@ -740,6 +747,99 @@ async def markets():
         items = await asyncio.gather(*jobs)
     return {"items": items, "as_of": now_iso(),
             "notice": "فقط بازار رمزارزها فعال است؛ داده‌ها از Kraken دریافت می‌شوند و برای معامله به‌تنهایی کافی نیستند."}
+
+
+@app.post("/api/research/execution-quality/collect")
+async def collect_execution_order_book(
+    symbol: str = "BTCUSD",
+    x_hamrah_token: str | None = Header(default=None),
+):
+    """Owner-triggered public L2 collection; research storage only, never trading."""
+    authorize_dashboard(x_hamrah_token)
+    normalized = symbol.strip().upper()
+    if normalized not in EXECUTION_BOOK_PRODUCTS:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD order books are enabled.")
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0, connect=4.0),
+            follow_redirects=False,
+            headers={"User-Agent": "HAMRAHResearch/1.0"},
+        ) as client:
+            snapshot = await collect_public_order_book(client, normalized)
+    except ValueError as exc:
+        raise HTTPException(502, "Invalid public order-book response: " + str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Public Coinbase order-book feed unavailable.") from exc
+
+    encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    snapshot_key = hashlib.sha256(
+        (normalized + "|" + snapshot["observed_at"] + "|" + encoded).encode("utf-8")
+    ).hexdigest()
+    created_at = now_iso()
+    with db() as con:
+        result = con.execute(
+            """INSERT INTO execution_order_book_snapshots
+               (snapshot_key,symbol,exchange,product_id,observed_at,timestamp_basis,
+                snapshot_json,created_at)
+               VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_key) DO NOTHING""",
+            (snapshot_key, normalized, snapshot["exchange"], snapshot["product_id"],
+             snapshot["observed_at"], snapshot["timestamp_basis"], encoded, created_at)
+        )
+    return {
+        **snapshot,
+        "stored": result.rowcount == 1,
+        "snapshot_key": snapshot_key,
+        "storage": "research_only",
+        "usable_for_execution_decision": False,
+    }
+
+
+@app.get("/api/research/execution-quality/snapshots")
+def execution_order_book_history(
+    symbol: str | None = None,
+    limit: int = 20,
+    x_hamrah_token: str | None = Header(default=None),
+):
+    """Read recent owner-only shadow snapshots; no strategy or trading integration."""
+    authorize_dashboard(x_hamrah_token)
+    limit = max(1, min(int(limit), 100))
+    normalized = symbol.strip().upper() if symbol else None
+    if normalized is not None and normalized not in EXECUTION_BOOK_PRODUCTS:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD snapshots are available.")
+    with db() as con:
+        if normalized:
+            rows = con.execute(
+                """SELECT id,symbol,exchange,product_id,observed_at,timestamp_basis,
+                          snapshot_json,created_at
+                   FROM execution_order_book_snapshots
+                   WHERE symbol=? ORDER BY id DESC LIMIT ?""",
+                (normalized, limit)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                """SELECT id,symbol,exchange,product_id,observed_at,timestamp_basis,
+                          snapshot_json,created_at
+                   FROM execution_order_book_snapshots ORDER BY id DESC LIMIT ?""",
+                (limit,)
+            ).fetchall()
+        total = con.execute("SELECT COUNT(*) AS total FROM execution_order_book_snapshots").fetchone()
+    items = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["snapshot"] = json.loads(item.pop("snapshot_json"))
+        except (TypeError, ValueError):
+            item["snapshot"] = None
+            item.pop("snapshot_json", None)
+        items.append(item)
+    return {
+        "items": items,
+        "returned": len(items),
+        "total_snapshots": int(total["total"] or 0),
+        "storage": "research_only",
+        "usable_for_execution_decision": False,
+        "as_of": now_iso(),
+    }
 
 
 @app.get("/api/markets/klines")
