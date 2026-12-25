@@ -542,6 +542,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid #48bde966;border-color
     <button type="button" id="btcWatchDisconnect" class="secondary">قطع اتصال</button>
    </div>
    <div id="btcWatchNotice" class="notice" role="status" aria-live="polite">فقط آدرس عمومی؛ هرگز عبارت بازیابی یا کلید خصوصی را وارد نکن.</div>
+   <div id="btcWatchAddressDetails" class="empty" aria-live="polite"></div>
   </div>
   <small class="muted">اتصال فقط‌خواندنی است؛ انتقال، برداشت و معامله واقعی از طریق HAMRAH انجام نمی‌شود. موجودی واقعی از نتایج Paper Trading کاملاً جدا خواهد بود.</small>
  </div>
@@ -1438,7 +1439,7 @@ document.addEventListener('click', async (event) => {
  const $=id=>document.getElementById(id);
  const input=$('btcWatchAddress'),connect=$('btcWatchConnect'),disconnect=$('btcWatchDisconnect');
  const notice=$('btcWatchNotice'),status=$('realWalletStatus'),walletBalance=$('realWalletBalance');
- const walletAssets=$('realWalletAssets'),updated=$('realWalletUpdated'),details=$('realWalletDetails');
+ const walletAssets=$('realWalletAssets'),updated=$('realWalletUpdated'),details=$('btcWatchAddressDetails');
  const headlineBalance=$('balance');
  if(!input||!connect||!disconnect||!notice||!status||!walletBalance||!walletAssets||!updated||!details)return;
  const format=sats=>(sats/1e8).toFixed(8)+' BTC';
@@ -1504,7 +1505,7 @@ document.addEventListener('click', async (event) => {
   input.value='';walletBalance.textContent='—';walletAssets.textContent='—';updated.textContent='—';
   if(headlineBalance)headlineBalance.textContent='—';
   status.textContent='هنوز متصل نشده';status.className='gold';
-  details.className='empty';
+  details.textContent='';details.className='empty';
   notice.textContent='اطلاعات آدرس از این صفحه پاک شد. برای اتصال دوباره فقط آدرس عمومی BTC را وارد کن.';
  }
  async function load(address){
