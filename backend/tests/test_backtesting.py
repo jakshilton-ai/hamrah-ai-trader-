@@ -21,6 +21,8 @@ class BacktestTests(unittest.TestCase):
         self.assertIn("max_drawdown_pct",result["metrics"])
         self.assertEqual(result["assumptions"]["round_trip_cost_bps"],24)
         self.assertTrue(all(t["entry_index"] > 0 for t in result["trades"]))
+        self.assertTrue(all("signal_strength_atr" in t for t in result["trades"]))
+        self.assertTrue(all(t["signal_strength_atr"] >= 0 for t in result["trades"]))
         self.assertAlmostEqual(result["metrics"]["net_return_pct"],
                                sum(x["net_return_pct"] for x in result["trades"]),places=4)
 
