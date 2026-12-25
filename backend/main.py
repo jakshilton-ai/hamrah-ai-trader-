@@ -138,7 +138,8 @@ class PostgresCompatConnection:
         return self._connection.execute(query.replace("?", "%s"), params)
 
     def executemany(self, query, params):
-        return self._connection.executemany(query.replace("?", "%s"), params)
+        with self._connection.cursor() as cursor:
+            return cursor.executemany(query.replace("?", "%s"), params)
 
     def commit(self):
         return self._connection.commit()
