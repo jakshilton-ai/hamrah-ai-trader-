@@ -28,18 +28,16 @@ async def load_history(symbol: str) -> list[dict]:
     return [by_timestamp[key] for key in sorted(by_timestamp)]
 
 
-def evaluate(candles: list[dict], *, filtered: bool) -> dict:
+def evaluate(candles: list[dict], *, variant: str) -> dict:
+    options = {
+        "baseline": {},
+        "ema_slope": {"trend_filter": True, "trend_lookback": 10},
+        "rsi_50": {"rsi_filter": True, "rsi_period": 14},
+        "adx_20": {"adx_filter": True, "adx_period": 14, "adx_min": 20.0},
+    }[variant]
     return run_ema_walk_forward_backtest(
-        candles,
-        fast=20,
-        slow=50,
-        fee_bps=10.0,
-        slippage_bps=5.0,
-        max_hold_bars=48,
-        folds=4,
-        initial_train_fraction=0.40,
-        trend_filter=filtered,
-        trend_lookback=10,
+        candles, fast=20, slow=50, fee_bps=10.0, slippage_bps=5.0,
+        max_hold_bars=48, folds=4, initial_train_fraction=0.40, **options,
     )
 
 
@@ -50,7 +48,12 @@ async def main() -> None:
         "symbols": {},
         "method": {
             "baseline": "EMA 20/50 crossover",
-            "candidate": "same EMA 20/50 plus 10-bar slow-EMA slope agreement",
+            "variants": {
+                "baseline": "EMA 20/50 crossover only",
+                "ema_slope": "EMA 20/50 plus 10-bar slow-EMA slope agreement",
+                "rsi_50": "EMA 20/50 plus RSI(14) above 50 for long / below 50 for short",
+                "adx_20": "EMA 20/50 plus ADX(14) >= 20",
+            },
             "folds": 4,
             "initial_train_fraction": 0.40,
             "fee_bps_per_side": 10.0,
@@ -71,40 +74,35 @@ async def main() -> None:
             }
             continue
 
-        baseline = evaluate(candles, filtered=False)
-        candidate = evaluate(candles, filtered=True)
-        bm, cm = baseline["metrics"], candidate["metrics"]
+        variants = {}
+        baseline = evaluate(candles, variant="baseline")
+        bm = baseline["metrics"]
+        for variant in ("baseline", "ema_slope", "rsi_50", "adx_20"):
+            result = baseline if variant == "baseline" else evaluate(candles, variant=variant)
+            metrics = result["metrics"]
+            variants[variant] = {
+                "trade_count": metrics["trade_count"],
+                "win_rate_pct": metrics["win_rate_pct"],
+                "net_return_pct": metrics["net_return_pct"],
+                "max_drawdown_pct": metrics["max_drawdown_pct"],
+                "profit_factor": metrics["profit_factor"],
+                "minimum_trade_sample_met": metrics["minimum_trade_sample_met"],
+                "folds": result["folds"],
+                "delta_vs_baseline": {
+                    "trade_count": metrics["trade_count"] - bm["trade_count"],
+                    "net_return_pct_points": round(metrics["net_return_pct"] - bm["net_return_pct"], 4),
+                    "max_drawdown_pct_points": round(metrics["max_drawdown_pct"] - bm["max_drawdown_pct"], 4),
+                },
+            }
         report["symbols"][symbol] = {
             "status": "evaluated",
             "candle_count": len(candles),
             "first_candle": candles[0]["timestamp"],
             "last_candle": candles[-1]["timestamp"],
-            "baseline": {
-                "trade_count": bm["trade_count"],
-                "win_rate_pct": bm["win_rate_pct"],
-                "net_return_pct": bm["net_return_pct"],
-                "max_drawdown_pct": bm["max_drawdown_pct"],
-                "profit_factor": bm["profit_factor"],
-                "minimum_trade_sample_met": bm["minimum_trade_sample_met"],
-                "folds": baseline["folds"],
-            },
-            "trend_filter": {
-                "trade_count": cm["trade_count"],
-                "win_rate_pct": cm["win_rate_pct"],
-                "net_return_pct": cm["net_return_pct"],
-                "max_drawdown_pct": cm["max_drawdown_pct"],
-                "profit_factor": cm["profit_factor"],
-                "minimum_trade_sample_met": cm["minimum_trade_sample_met"],
-                "folds": candidate["folds"],
-            },
-            "delta_candidate_minus_baseline": {
-                "trade_count": cm["trade_count"] - bm["trade_count"],
-                "net_return_pct_points": round(cm["net_return_pct"] - bm["net_return_pct"], 4),
-                "max_drawdown_pct_points": round(cm["max_drawdown_pct"] - bm["max_drawdown_pct"], 4),
-            },
+            "variants": variants,
             "interpretation": (
                 "insufficient_trade_sample"
-                if cm["trade_count"] < 100 or bm["trade_count"] < 100
+                if any(v["trade_count"] < 100 for v in variants.values())
                 else "research_sample_only"
             ),
         }
