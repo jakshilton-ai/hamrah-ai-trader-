@@ -194,7 +194,8 @@ def run_ema_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
 
 
 def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
-                             slippage_bps=5.0, max_hold_bars=48, test_fraction=0.30):
+                             slippage_bps=5.0, max_hold_bars=48, test_fraction=0.30,
+                             trend_filter=False, trend_lookback=10):
     """Evaluate only the chronological holdout tail; earlier candles warm indicators."""
     if not 0.20 <= test_fraction <= 0.40:
         raise ValueError("test_fraction must be between 0.20 and 0.40")
@@ -205,7 +206,8 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
     result = run_ema_backtest(
         candles, fast=fast, slow=slow, fee_bps=fee_bps,
         slippage_bps=slippage_bps, max_hold_bars=max_hold_bars,
-        evaluation_start_index=split_index,
+        evaluation_start_index=split_index, trend_filter=trend_filter,
+        trend_lookback=trend_lookback,
     )
     result["evaluation"] = {
         "method": "chronological_holdout",
@@ -238,7 +240,8 @@ def run_ema_holdout_backtest(candles, *, fast=20, slow=50, fee_bps=10.0,
         "outperformed_buy_and_hold": strategy_return > benchmark_return,
         "note": "Difference is in percentage points; both results use the same holdout window and cost assumptions.",
     }
-    result["engine"] = "HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v2"
+    result["engine"] = ("HAMRAH-EMA-TREND-FILTER-HOLDOUT-v1"
+                        if trend_filter else "HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v2")
     result["notice"] = "ارزیابی خارج از نمونه زمانی است؛ معیارها فقط از بخش پایانی محاسبه می‌شوند. پارامترها روی این نمونه بهینه نشده‌اند؛ نتیجه تضمین آینده نیست و سفارش ایجاد نمی‌کند."
     return result
 
