@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import math
-import time
 from datetime import datetime, timezone
 
 import httpx
@@ -60,6 +59,18 @@ def normalize_coinbase_rows(rows, start: int, end: int, granularity: int):
     return [normalized[key] for key in sorted(normalized)]
 
 
+def history_bounds(now_epoch: int, days: int, end_days_ago: int, granularity: int):
+    """Calculate an aligned historical segment; multiple calls can safely backfill older segments."""
+    if (not isinstance(days, int) or isinstance(days, bool) or not 60 <= days <= 730
+            or not isinstance(end_days_ago, int) or isinstance(end_days_ago, bool)
+            or end_days_ago < 0 or days + end_days_ago > 1825):
+        raise ValueError("History segments must be 60-730 days and end within five years.")
+    end_epoch = now_epoch - end_days_ago * 86400
+    end = (end_epoch // granularity) * granularity
+    start = ((end_epoch - days * 86400) // granularity) * granularity
+    return start, end
+
+
 def aggregate_hourly_to_four_hour(hourly):
     """Aggregate only complete, contiguous UTC-aligned groups of four 1h candles."""
     groups = {}
@@ -89,22 +100,21 @@ def aggregate_hourly_to_four_hour(hourly):
     return result
 
 
-async def fetch_coinbase_history(symbol: str, interval: str, days: int, *, now: datetime | None = None):
+async def fetch_coinbase_history(
+    symbol: str, interval: str, days: int, *, end_days_ago: int = 0,
+    now: datetime | None = None
+):
     """Fetch up to five years of closed history in paginated public API requests."""
     if symbol not in COINBASE_PRODUCTS:
         raise ValueError("Unsupported historical market.")
     if interval not in INTERVAL_SECONDS:
         raise ValueError("Unsupported historical interval.")
-    if not isinstance(days, int) or isinstance(days, bool) or not 60 <= days <= 1825:
-        raise ValueError("days must be between 60 and 1825.")
-
     reference = now or datetime.now(timezone.utc)
     if reference.tzinfo is None:
         reference = reference.replace(tzinfo=timezone.utc)
     now_epoch = int(reference.timestamp())
     base_granularity = 86400 if interval == "1d" else 3600
-    end = (now_epoch // base_granularity) * base_granularity
-    start = ((now_epoch - days * 86400) // base_granularity) * base_granularity
+    start, end = history_bounds(now_epoch, days, end_days_ago, base_granularity)
     windows = build_time_windows(start, end, base_granularity)
 
     headers = {
