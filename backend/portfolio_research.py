@@ -56,6 +56,8 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
     skipped_overlap = 0
     last_close = {}
     financing_paid = 0.0
+    bankrupt = False
+    bankruptcy_time = None
 
     for stamp in sorted(timeline):
         for symbol, series in closes.items():
@@ -72,6 +74,11 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
                 financing_paid += charge
             realized += net
             active = None
+            if 1.0 + realized <= 0:
+                realized = -1.0
+                bankrupt = True
+                bankruptcy_time = stamp.isoformat()
+                break
 
         todays = sorted(entries.get(stamp, []), key=lambda item: (priority[item[0]], item[0]))
         if active is None and todays:
@@ -102,10 +109,17 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
 
         equity = 1.0 + marked
         peak = max(peak, equity)
+        if equity <= 0:
+            realized = -1.0
+            bankrupt = True
+            bankruptcy_time = stamp.isoformat()
+            active = None
+            max_dd = 1.0
+            break
         if peak > 0:
             max_dd = max(max_dd, (peak - equity) / peak)
 
-    if active is not None:
+    if active is not None and not bankrupt:
         trade = active["trade"]
         net = float(trade["net_return_pct"]) / 100.0
         if trade["side"] == "short":
@@ -115,7 +129,12 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
         realized += net
         equity = 1.0 + realized
         peak = max(peak, equity)
-        if peak > 0:
+        if equity <= 0:
+            realized = -1.0
+            bankrupt = True
+            bankruptcy_time = active["exit_time"].isoformat()
+            max_dd = 1.0
+        elif peak > 0:
             max_dd = max(max_dd, (peak - equity) / peak)
 
     return {
@@ -125,6 +144,8 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
         "net_return_pct": round(realized * 100, 4),
         "max_drawdown_pct": round(max_dd * 100, 4),
         "short_financing_cost_pct_points": round(financing_paid * 100, 4),
+        "bankrupt": bankrupt,
+        "bankruptcy_time": bankruptcy_time,
         "tie_break_order": list(tie_break_order),
         "assumptions": {
             "position_limit": 1,
@@ -134,6 +155,6 @@ def simulate_single_slot_portfolio(candles_by_symbol, trades_by_symbol, *,
             "slippage_bps_per_side": slippage_bps,
             "short_financing_bps_per_day": short_financing_bps_per_day,
             "mark_to_market": "daily close with estimated adverse liquidation cost",
-            "limitations": "No intraday path, liquidity, spread variation, funding-rate history, or exchange-specific borrow availability.",
+            "limitations": "Stops at 100% equity loss; no intraday path, liquidity, spread variation, funding-rate history, or exchange-specific borrow availability.",
         },
     }
