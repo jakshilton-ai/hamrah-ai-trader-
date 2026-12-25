@@ -113,6 +113,8 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result["metrics"]["drawdown_aggregation"],
                          "maximum_single_fold_drawdown; folds are evaluated independently")
         self.assertEqual(result["benchmark"]["name"],"buy_and_hold_per_fold")
+        self.assertFalse(result["assumptions"]["short_costs_included"])
+        self.assertIn("financing costs are not modeled",result["assumptions"]["short_costs_note"])
 
     def test_walk_forward_rejects_short_fold_or_training_window(self):
         with self.assertRaises(ValueError):
