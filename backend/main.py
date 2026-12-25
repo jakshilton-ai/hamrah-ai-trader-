@@ -38,6 +38,7 @@ from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
 from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias, volume_ratio
 from order_book_collector import collect_public_order_book, PRODUCTS as EXECUTION_BOOK_PRODUCTS
+from execution_quality import summarize_order_book_snapshots
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -849,6 +850,39 @@ def execution_order_book_history(
         "total_snapshots": int(total["total"] or 0),
         "storage": "research_only",
         "usable_for_execution_decision": False,
+        "as_of": now_iso(),
+    }
+
+
+@app.get("/api/research/execution-quality/summary")
+def execution_order_book_summary(
+    symbol: str = "BTCUSD",
+    limit: int = 100,
+    x_hamrah_token: str | None = Header(default=None),
+):
+    """Owner-only descriptive trend of stored public snapshots; never trade advice."""
+    authorize_dashboard(x_hamrah_token)
+    normalized = symbol.strip().upper()
+    if normalized not in EXECUTION_BOOK_PRODUCTS:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD summaries are available.")
+    limit = max(2, min(int(limit), 100))
+    with db() as con:
+        rows = con.execute(
+            """SELECT snapshot_json FROM execution_order_book_snapshots
+               WHERE symbol=? ORDER BY id DESC LIMIT ?""",
+            (normalized, limit)
+        ).fetchall()
+    snapshots = []
+    for row in rows:
+        try:
+            snapshots.append(json.loads(row["snapshot_json"]))
+        except (TypeError, ValueError):
+            continue
+    summary = summarize_order_book_snapshots(snapshots)
+    return {
+        "symbol": normalized,
+        **summary,
+        "storage": "research_only",
         "as_of": now_iso(),
     }
 
