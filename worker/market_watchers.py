@@ -1659,7 +1659,14 @@ async def autonomous_research_cycle() -> dict:
                         f"Autonomous research temporarily unavailable for {symbol}/{timeframe} "
                         f"(HTTP {response.status_code})."
                     )
-                response.raise_for_status()
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    detail = (response.text or "")[:1200]
+                    raise RuntimeError(
+                        f"Autonomous research rejected for {symbol}/{timeframe} "
+                        f"(HTTP {response.status_code}): {detail or str(exc)}"
+                    ) from exc
                 result = response.json()
                 if (result.get("live_trading") is not False
                         or result.get("paper_trade_created") is not False
