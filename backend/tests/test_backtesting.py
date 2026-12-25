@@ -16,7 +16,7 @@ class BacktestTests(unittest.TestCase):
 
     def test_next_bar_backtest_returns_metrics_and_costs(self):
         result=run_ema_backtest(self.candles(),fast=8,slow=30,fee_bps=8,slippage_bps=4)
-        self.assertEqual(result["engine"],"HAMRAH-EMA-CROSSOVER-RESEARCH-v1")
+        self.assertEqual(result["engine"],"HAMRAH-EMA-CROSSOVER-RESEARCH-v2")
         self.assertGreater(result["metrics"]["trade_count"],0)
         self.assertIn("max_drawdown_pct",result["metrics"])
         self.assertEqual(result["assumptions"]["round_trip_cost_bps"],24)
@@ -28,7 +28,7 @@ class BacktestTests(unittest.TestCase):
         rows=self.candles(240)
         result=run_ema_holdout_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
         evaluation=result["evaluation"]
-        self.assertEqual(result["engine"],"HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v1")
+        self.assertEqual(result["engine"],"HAMRAH-EMA-CHRONOLOGICAL-HOLDOUT-v2")
         self.assertEqual(evaluation["warmup_candles"],168)
         self.assertEqual(evaluation["out_of_sample_candles"],72)
         self.assertFalse(evaluation["parameter_fitting"])
@@ -68,6 +68,36 @@ class BacktestTests(unittest.TestCase):
         rows[100]["close"]=float("nan")
         with self.assertRaises(ValueError):
             run_ema_backtest(rows)
+
+    def test_timeout_does_not_reenter_same_unchanged_regime(self):
+        rows=[]
+        start=datetime(2025,1,1,tzinfo=timezone.utc)
+        for i in range(180):
+            price=100+i
+            rows.append({"timestamp":(start+timedelta(hours=i)).isoformat(),
+                         "open":price,"high":price+1,"low":price-1,"close":price})
+        result=run_ema_backtest(rows,fast=8,slow=30,max_hold_bars=2)
+        self.assertEqual(result["metrics"]["trade_count"],1)
+        self.assertEqual(result["trades"][0]["exit_reason"],"max_hold")
+        self.assertEqual(result["assumptions"]["timeout_reentry"],
+                         "same direction remains blocked until the EMA regime changes")
+
+    def test_drawdown_is_marked_while_position_is_open(self):
+        rows=[]
+        start=datetime(2025,1,1,tzinfo=timezone.utc)
+        for i in range(180):
+            if i < 120:
+                price=100+i
+            elif i < 125:
+                price=220-(i-119)*18
+            else:
+                price=130+(i-125)*2
+            rows.append({"timestamp":(start+timedelta(hours=i)).isoformat(),
+                         "open":price,"high":price+1,"low":price-1,"close":price})
+        result=run_ema_backtest(rows,fast=8,slow=30,max_hold_bars=48)
+        self.assertGreater(result["metrics"]["max_drawdown_pct"],0)
+        self.assertEqual(result["assumptions"]["drawdown"],
+                         "marked each evaluation bar using close and estimated adverse liquidation cost")
 
     def test_costs_are_bounded(self):
         with self.assertRaises(ValueError):
