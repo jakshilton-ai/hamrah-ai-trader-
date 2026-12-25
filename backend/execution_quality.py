@@ -181,3 +181,69 @@ def assess_execution_quality(
         "reasons": reasons,
         "policy": "read_only_snapshot_estimate_not_an_order_or_fill_guarantee",
     }
+
+
+def summarize_order_book_snapshots(snapshots: list[dict]) -> dict:
+    """Summarize observed public L2 snapshots over time; never emits trade advice."""
+    if not isinstance(snapshots, list):
+        raise ValueError("snapshots must be a list")
+    rows = []
+    for snapshot in snapshots:
+        if not isinstance(snapshot, dict):
+            continue
+        bids = _levels(snapshot.get("bids"), side="bids")
+        asks = _levels(snapshot.get("asks"), side="asks")
+        best_bid, best_ask = bids[0][0], asks[0][0]
+        if best_bid >= best_ask:
+            continue
+        mid = (best_bid + best_ask) / 2.0
+        bid_depth = sum(price * qty for price, qty in bids)
+        ask_depth = sum(price * qty for price, qty in asks)
+        total_depth = bid_depth + ask_depth
+        parsed = datetime.fromisoformat(
+            str(snapshot.get("observed_at", "")).replace("Z", "+00:00")
+        )
+        if parsed.tzinfo is None:
+            raise ValueError("snapshot observed_at must include a timezone")
+        rows.append({
+            "symbol": str(snapshot.get("symbol", "")).upper(),
+            "observed_at": parsed.astimezone(timezone.utc).isoformat(),
+            "best_bid": best_bid,
+            "best_ask": best_ask,
+            "mid_price": mid,
+            "spread_quote": best_ask - best_bid,
+            "spread_bps": (best_ask - best_bid) / mid * 10000.0,
+            "bid_depth_quote": bid_depth,
+            "ask_depth_quote": ask_depth,
+            "depth_imbalance": (bid_depth - ask_depth) / total_depth if total_depth else None,
+            "bid_levels": len(bids),
+            "ask_levels": len(asks),
+        })
+    rows.sort(key=lambda item: item["observed_at"])
+    if not rows:
+        return {
+            "sample_count": 0, "samples": [], "trend": None,
+            "usable_for_execution_decision": False,
+            "notice": "Insufficient valid snapshots; no execution conclusion.",
+        }
+    first, latest = rows[0], rows[-1]
+    def pct_change(old, new):
+        return ((new / old) - 1.0) * 100.0 if old else None
+    return {
+        "sample_count": len(rows),
+        "first_observed_at": first["observed_at"],
+        "latest_observed_at": latest["observed_at"],
+        "samples": rows,
+        "trend": {
+            "spread_bps_change_pct": pct_change(first["spread_bps"], latest["spread_bps"]),
+            "bid_depth_change_pct": pct_change(first["bid_depth_quote"], latest["bid_depth_quote"]),
+            "ask_depth_change_pct": pct_change(first["ask_depth_quote"], latest["ask_depth_quote"]),
+            "depth_imbalance_change": (
+                latest["depth_imbalance"] - first["depth_imbalance"]
+                if first["depth_imbalance"] is not None and latest["depth_imbalance"] is not None
+                else None
+            ),
+        },
+        "usable_for_execution_decision": False,
+        "notice": "Observed public snapshots only; sparse samples do not represent continuous market depth or guarantee fills.",
+    }
