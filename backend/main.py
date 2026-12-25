@@ -403,6 +403,8 @@ class BacktestRequest(APIInputModel):
     fee_bps: float = Field(default=10.0, ge=0, le=100)
     slippage_bps: float = Field(default=5.0, ge=0, le=100)
     max_hold_bars: int = Field(default=48, ge=1, le=500)
+    trend_filter: bool = False
+    trend_lookback: int = Field(default=10, ge=2, le=50)
 
 
 class HistorySyncRequest(APIInputModel):
@@ -1371,6 +1373,7 @@ async def research_walk_forward(
             candles, fast=payload.fast_ema, slow=payload.slow_ema,
             fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
             max_hold_bars=payload.max_hold_bars, folds=4, initial_train_fraction=0.40,
+            trend_filter=payload.trend_filter, trend_lookback=payload.trend_lookback,
         )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
