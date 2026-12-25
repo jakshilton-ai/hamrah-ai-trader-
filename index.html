@@ -1442,7 +1442,64 @@ document.addEventListener('click', async (event) => {
  const headlineBalance=$('balance');
  if(!input||!connect||!disconnect||!notice||!status||!walletBalance||!walletAssets||!updated||!details)return;
  const format=sats=>(sats/1e8).toFixed(8)+' BTC';
- const validFormat=value=>/^(1|3)[a-km-zA-HJ-NP-Z1-9]{25,34}$/.test(value)||/^bc1[ac-hj-np-z02-9]{11,71}$/i.test(value);
+ const BASE58_ALPHABET='123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+ const BECH32_ALPHABET='qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+ const bech32Polymod=values=>{
+  const generators=[0x3b6a57b2,0x26508e6d,0x1ea119fa,0x3d4233dd,0x2a1462b3];
+  let chk=1;
+  for(const value of values){
+   const top=chk>>>25;chk=((chk&0x1ffffff)<<5)^value;
+   for(let i=0;i<5;i++)if((top>>>i)&1)chk^=generators[i];
+  }
+  return chk>>>0;
+ };
+ const convertBits=(values,from,to,pad)=>{
+  let acc=0,bits=0;const result=[],maxv=(1<<to)-1;
+  for(const value of values){
+   if(value<0||(value>>>from)!==0)return null;
+   acc=(acc<<from)|value;bits+=from;
+   while(bits>=to){bits-=to;result.push((acc>>>bits)&maxv);}
+  }
+  if(pad){if(bits)result.push((acc<<(to-bits))&maxv);}
+  else if(bits>=from||((acc<<(to-bits))&maxv)!==0)return null;
+  return result;
+ };
+ function validBech32(address){
+  if(address.length<14||address.length>90||(/[A-Z]/.test(address)&&/[a-z]/.test(address)))return false;
+  const value=address.toLowerCase(),separator=value.lastIndexOf('1');
+  if(separator<1||separator+7>value.length||value.slice(0,separator)!=='bc')return false;
+  const data=[];
+  for(const char of value.slice(separator+1)){
+   const index=BECH32_ALPHABET.indexOf(char);if(index<0)return false;data.push(index);
+  }
+  const hrp=[3,3,0,2,3].map((_,i)=>i<2?('bc'.charCodeAt(i)>>>5):0).concat([0,...[...'bc'].map(c=>c.charCodeAt(0)&31)]);
+  const polymod=bech32Polymod(hrp.concat(data));
+  const payload=data.slice(0,-6);if(payload.length<1)return false;
+  const version=payload[0];if(version>16)return false;
+  const program=convertBits(payload.slice(1),5,8,false);
+  if(!program||program.length<2||program.length>40)return false;
+  if(version===0&&(program.length!==20&&program.length!==32))return false;
+  return version===0?polymod===1:polymod===0x2bc830a3;
+ }
+ async function validBase58(address){
+  if(!/^[1-9A-HJ-NP-Za-km-z]{26,35}$/.test(address))return false;
+  let number=0n;
+  for(const char of address){const digit=BASE58_ALPHABET.indexOf(char);if(digit<0)return false;number=number*58n+BigInt(digit);}
+  let hex=number.toString(16);if(hex.length%2)hex='0'+hex;
+  let bytes=number===0n?[]:hex.match(/.{2}/g).map(part=>parseInt(part,16));
+  let leading=0;while(address[leading]==='1')leading++;
+  bytes=Array(leading).fill(0).concat(bytes);
+  if(bytes.length!==25||(bytes[0]!==0x00&&bytes[0]!==0x05))return false;
+  if(!window.crypto?.subtle)return false;
+  const digest=async input=>new Uint8Array(await crypto.subtle.digest('SHA-256',input));
+  const first=await digest(new Uint8Array(bytes.slice(0,21)));
+  const second=await digest(first);
+  return bytes.slice(21).every((byte,index)=>byte===second[index]);
+ }
+ async function validAddress(address){
+  if(/^bc1/i.test(address))return validBech32(address);
+  return await validBase58(address);
+ }
  function clear(){
   input.value='';walletBalance.textContent='—';walletAssets.textContent='—';updated.textContent='—';
   if(headlineBalance)headlineBalance.textContent='—';
@@ -1475,13 +1532,18 @@ document.addEventListener('click', async (event) => {
    notice.textContent='خطا: '+String(error.message||error)+' آدرس و اتصال اینترنت را بررسی کن.';
   }finally{connect.disabled=false;}
  }
- connect.addEventListener('click',()=>{
+ connect.addEventListener('click',async()=>{
   const address=input.value.trim();
-  if(!validFormat(address)){
-   notice.textContent='فرمت آدرس BTC معتبر نیست. فقط آدرس عمومی با پیشوند 1، 3 یا bc1 وارد کن.';
-   return;
-  }
-  load(address);
+  connect.disabled=true;notice.textContent='در حال اعتبارسنجی ساختار و checksum آدرس BTC…';
+  try{
+   if(!(await validAddress(address))){
+    notice.textContent='آدرس BTC یا checksum آن معتبر نیست. هیچ درخواستی به سرویس بیرونی ارسال نشد.';
+    return;
+   }
+   await load(address);
+  }catch(error){
+   notice.textContent='اعتبارسنجی آدرس انجام نشد؛ برای حفظ امنیت، آدرس به سرویس بیرونی ارسال نشد.';
+  }finally{connect.disabled=false;}
  });
  disconnect.addEventListener('click',clear);
 })();
