@@ -1,4 +1,4 @@
-name: Trend filter historical comparison
+name: Trend filter and portfolio tie-break sensitivity research
 
 on:
   pull_request:
