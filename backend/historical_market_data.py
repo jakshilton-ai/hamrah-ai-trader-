@@ -47,7 +47,8 @@ def normalize_coinbase_rows(rows, start: int, end: int, granularity: int):
                 continue
             if not all(math.isfinite(value) for value in values):
                 continue
-            if min(low, opened, close) <= 0 or volume < 0 or high < max(low, opened, close):
+            if (min(low, opened, close) <= 0 or volume < 0
+                    or low > min(opened, close) or high < max(opened, close) or high < low):
                 continue
             normalized[stamp] = {
                 "timestamp": datetime.fromtimestamp(stamp, timezone.utc).isoformat(),
