@@ -1289,7 +1289,7 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
                 })
 
         fake = FakeClient()
-        persist = AsyncMock(return_value=True)
+        persist = AsyncMock(side_effect=[True, False, True, False, True, False])
         original_status = dict(mw.STATUS)
         with patch.object(mw, "TOKEN", "worker-test-token"):
             with patch.object(mw, "API_BASE", "https://api.example.test"):
@@ -1301,6 +1301,15 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(persist.await_count, 6)
         self.assertTrue(all(call[2]["X-Research-Token"] == "worker-test-token" for call in fake.calls))
         self.assertEqual(result["markets_checked"], 6)
+        self.assertEqual(result["stored"], 3)
+        self.assertEqual(
+            [item["stored"] for item in result["results"]],
+            [True, False, True, False, True, False],
+        )
+        self.assertEqual(
+            [item["storage_status"] for item in result["results"]],
+            ["newly_stored", "already_present"] * 3,
+        )
         self.assertTrue(result["research_only"])
         self.assertFalse(result["live_trading"])
         self.assertEqual(mw.STATUS["autonomous_research_agent"], "active")
