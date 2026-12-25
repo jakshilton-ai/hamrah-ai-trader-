@@ -26,6 +26,7 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 MARKET_INTERVAL = max(30, int(os.getenv("MARKET_WATCH_INTERVAL_SECONDS", "60")))
 TRADER_INTERVAL = max(120, int(os.getenv("TRADER_WATCH_INTERVAL_SECONDS", "300")))
+EXECUTION_BOOK_INTERVAL = max(120, int(os.getenv("EXECUTION_BOOK_WATCH_INTERVAL_SECONDS", "300")))
 DEFAULT_TRADERS = (
     "Michael Saylor,Arthur Hayes,Peter Brandt,Raoul Pal,"
     "Changpeng Zhao,CZ,Cathie Wood"
@@ -62,6 +63,10 @@ STATUS = {
     "last_error": None,
     "market_last_error": None,
     "trader_last_error": None,
+    "execution_book_agent": "stopped",
+    "execution_book_last_run": None,
+    "execution_book_last_result": None,
+    "execution_book_last_error": None,
     "ollama_model": OLLAMA_MODEL,
     "ollama_last_error": None,
     "ollama_last_duration_seconds": None,
@@ -1577,6 +1582,44 @@ async def trader_intelligence_cycle() -> dict:
     return {"feeds": len(RSS_URLS), "articles_checked": fetched, "stored": stored}
 
 
+async def execution_book_collection_cycle() -> dict:
+    """Ask the owner-authenticated API to collect public BTC/ETH L2 snapshots."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Worker token and API base URL are required for order-book collection.")
+    results = []
+    async with httpx.AsyncClient(timeout=httpx.Timeout(18.0, connect=5.0)) as client:
+        for symbol in ("BTCUSD", "ETHUSD"):
+            response = await client.post(
+                f"{API_BASE}/api/research/execution-quality/collect",
+                params={"symbol": symbol},
+                headers={"X-Research-Token": TOKEN},
+            )
+            if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
+                raise RuntimeError(f"Order-book collection temporarily unavailable (HTTP {response.status_code}).")
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("symbol") != symbol or payload.get("storage") != "research_only":
+                raise RuntimeError(f"Unexpected order-book collection response for {symbol}.")
+            if payload.get("usable_for_execution_decision") is not False:
+                raise RuntimeError("Order-book snapshot violated the read-only execution policy.")
+            results.append({
+                "symbol": symbol,
+                "stored": bool(payload.get("stored")),
+                "observed_at": payload.get("observed_at"),
+                "bid_levels": payload.get("bid_levels"),
+                "ask_levels": payload.get("ask_levels"),
+            })
+    _clear_agent_error("execution_book_agent")
+    STATUS["execution_book_last_run"] = _now()
+    return {
+        "exchange": "Coinbase Advanced public market data",
+        "interval_seconds": EXECUTION_BOOK_INTERVAL,
+        "snapshots": results,
+        "mode": "read_only_shadow_collection",
+        "usable_for_execution_decision": False,
+    }
+
+
 async def _run_loop(name: str, cycle, interval: int) -> None:
     while True:
         try:
@@ -1606,6 +1649,7 @@ def start_watchers() -> list[asyncio.Task]:
     TASKS.extend([
         asyncio.create_task(_run_loop("market_agent", market_intelligence_cycle, MARKET_INTERVAL)),
         asyncio.create_task(_run_loop("trader_agent", trader_intelligence_cycle, TRADER_INTERVAL)),
+        asyncio.create_task(_run_loop("execution_book_agent", execution_book_collection_cycle, EXECUTION_BOOK_INTERVAL)),
     ])
     return TASKS
 
@@ -1626,6 +1670,7 @@ def watcher_status() -> dict:
         **STATUS,
         "market_interval_seconds": MARKET_INTERVAL,
         "trader_interval_seconds": TRADER_INTERVAL,
+        "execution_book_interval_seconds": EXECUTION_BOOK_INTERVAL,
         "rss_sources": len(RSS_URLS),
         "watched_traders": WATCHED_TRADERS,
         "market_symbols": list(SYMBOLS),
