@@ -128,6 +128,33 @@ class BacktestTests(unittest.TestCase):
         self.assertFalse(result["assumptions"]["short_costs_included"])
         self.assertIn("financing costs are not modeled",result["assumptions"]["short_costs_note"])
 
+    def test_higher_timeframe_filter_uses_only_fully_closed_bars(self):
+        from datetime import datetime, timezone, timedelta
+        base = self.candles(400)
+        start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        htf = []
+        price = 100.0
+        for i in range(220):
+            price *= 1.002
+            htf.append({
+                "timestamp": (start + timedelta(hours=4*i)).isoformat(),
+                "open": price, "high": price * 1.01,
+                "low": price * 0.99, "close": price, "volume": 1.0,
+            })
+        result = run_ema_backtest(
+            base, fast=8, slow=30, higher_timeframe_candles=htf,
+            base_timeframe_seconds=3600, higher_timeframe_seconds=14400,
+        )
+        self.assertTrue(result["assumptions"]["higher_timeframe_filter"])
+        self.assertIn("fully closed", result["assumptions"]["higher_timeframe_rule"])
+
+    def test_higher_timeframe_rejects_non_chronological_data(self):
+        rows = self.candles(400)
+        htf = [{"timestamp":"2024-01-02T00:00:00+00:00","close":100},
+               {"timestamp":"2024-01-01T00:00:00+00:00","close":101}]
+        with self.assertRaises(ValueError):
+            run_ema_backtest(rows, fast=8, slow=30, higher_timeframe_candles=htf)
+
     def test_walk_forward_never_records_zero_duration_final_bar_trade(self):
         rows=self.candles(400)
         result=run_ema_walk_forward_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
