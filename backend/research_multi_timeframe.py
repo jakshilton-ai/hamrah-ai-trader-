@@ -57,6 +57,7 @@ async def main() -> None:
             "fee_bps_per_side": 10.0,
             "slippage_bps_per_side": 5.0,
             "max_hold_1h_bars": 48,
+            "short_financing_assumption": "2 bps/day flat on short positions, prorated per 1h holding bar; scenario assumption, not historical exchange funding",
             "returns": "fixed-notional additive, unleveraged; not compounded",
             "parameter_fitting": False,
             "live_trading": False,
@@ -79,6 +80,7 @@ async def main() -> None:
         common = dict(
             fast=20, slow=50, fee_bps=10.0, slippage_bps=5.0,
             max_hold_bars=48, folds=4, initial_train_fraction=0.40,
+            short_financing_bps_per_bar=2.0 / 24.0,
         )
         baseline = run_ema_walk_forward_backtest(hourly, **common)
         mtf = run_ema_walk_forward_backtest(
