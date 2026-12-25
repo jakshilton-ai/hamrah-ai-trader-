@@ -117,7 +117,7 @@ def run_fixed_rule_backtest(
             bankrupt = True
             max_drawdown = 1.0
 
-    for signal_index in range(max(evaluation_start, lookback), evaluation_end - 1):
+    for signal_index in range(max(evaluation_start, lookback), evaluation_end - 2):
         desired, upper, lower = _signal(candles, closes, signal_index, strategy, lookback)
         next_open = opens[signal_index + 1]
         exit_reason = None
