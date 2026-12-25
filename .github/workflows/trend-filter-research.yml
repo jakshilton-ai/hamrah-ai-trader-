@@ -1,0 +1,38 @@
+name: Trend filter historical comparison
+
+on:
+  pull_request:
+    paths:
+      - "backend/backtesting.py"
+      - "backend/historical_market_data.py"
+      - "backend/research_trend_filter_comparison.py"
+      - ".github/workflows/trend-filter-research.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install research dependency
+        run: python -m pip install httpx==0.28.1
+      - name: Compare baseline and trend filter on public daily history
+        run: python research_trend_filter_comparison.py
+      - name: Upload comparison report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hamrah-trend-filter-comparison
+          path: backend/trend-filter-comparison.json
+          if-no-files-found: warn
+          retention-days: 14
