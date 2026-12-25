@@ -21,6 +21,8 @@ class BacktestTests(unittest.TestCase):
         self.assertIn("max_drawdown_pct",result["metrics"])
         self.assertEqual(result["assumptions"]["round_trip_cost_bps"],24)
         self.assertTrue(all(t["entry_index"] > 0 for t in result["trades"]))
+        self.assertTrue(all("signal_strength_atr" in t for t in result["trades"]))
+        self.assertTrue(all(t["signal_strength_atr"] >= 0 for t in result["trades"]))
         self.assertAlmostEqual(result["metrics"]["net_return_pct"],
                                sum(x["net_return_pct"] for x in result["trades"]),places=4)
 
@@ -48,6 +50,16 @@ class BacktestTests(unittest.TestCase):
         self.assertAlmostEqual(benchmark["net_return_pct"],expected,places=4)
         self.assertAlmostEqual(result["comparison"]["strategy_minus_buy_hold_pct_points"],
                                result["metrics"]["net_return_pct"]-benchmark["net_return_pct"],places=4)
+
+
+    def test_holdout_trend_filter_is_opt_in(self):
+        rows=self.candles(300)
+        result=run_ema_holdout_backtest(
+            rows,fast=8,slow=30,fee_bps=8,slippage_bps=4,
+            trend_filter=True,trend_lookback=10
+        )
+        self.assertEqual(result["engine"],"HAMRAH-EMA-TREND-FILTER-HOLDOUT-v1")
+        self.assertTrue(result["assumptions"]["trend_filter"])
 
     def test_holdout_rejects_too_short_or_invalid_fraction(self):
         with self.assertRaises(ValueError):
@@ -116,12 +128,117 @@ class BacktestTests(unittest.TestCase):
         self.assertFalse(result["assumptions"]["short_costs_included"])
         self.assertIn("financing costs are not modeled",result["assumptions"]["short_costs_note"])
 
+    def test_higher_timeframe_filter_uses_only_fully_closed_bars(self):
+        from datetime import datetime, timezone, timedelta
+        base = self.candles(400)
+        start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        htf = []
+        price = 100.0
+        for i in range(220):
+            price *= 1.002
+            htf.append({
+                "timestamp": (start + timedelta(hours=4*i)).isoformat(),
+                "open": price, "high": price * 1.01,
+                "low": price * 0.99, "close": price, "volume": 1.0,
+            })
+        result = run_ema_backtest(
+            base, fast=8, slow=30, higher_timeframe_candles=htf,
+            base_timeframe_seconds=3600, higher_timeframe_seconds=14400,
+        )
+        self.assertTrue(result["assumptions"]["higher_timeframe_filter"])
+        self.assertIn("fully closed", result["assumptions"]["higher_timeframe_rule"])
+
+    def test_future_higher_timeframe_candles_do_not_change_past_signals(self):
+        from datetime import datetime, timezone, timedelta
+        base = self.candles(400)
+        start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        htf = []
+        price = 100.0
+        for i in range(220):
+            price *= 1.002
+            htf.append({
+                "timestamp": (start + timedelta(hours=4*i)).isoformat(),
+                "open": price, "high": price * 1.01,
+                "low": price * 0.99, "close": price, "volume": 1.0,
+            })
+        future = []
+        future_start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for i in range(200):
+            future.append({
+                "timestamp": (future_start + timedelta(hours=4*i)).isoformat(),
+                "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 1.0,
+            })
+        kwargs = dict(fast=8, slow=30, base_timeframe_seconds=3600)
+        original = run_ema_backtest(base, higher_timeframe_candles=htf, **kwargs)
+        with_future = run_ema_backtest(base, higher_timeframe_candles=htf + future, **kwargs)
+        self.assertEqual(original["trades"], with_future["trades"])
+
+    def test_short_financing_cost_is_applied_only_to_short_trades(self):
+        rows = self.candles(400)
+        baseline = run_ema_backtest(rows, fast=8, slow=30)
+        financed = run_ema_backtest(
+            rows, fast=8, slow=30, short_financing_bps_per_bar=0.1
+        )
+        for plain, charged in zip(baseline["trades"], financed["trades"]):
+            if plain["side"] == "short":
+                self.assertLessEqual(charged["net_return_pct"], plain["net_return_pct"])
+                self.assertGreaterEqual(charged["short_financing_cost_pct"], 0)
+            else:
+                self.assertEqual(charged["net_return_pct"], plain["net_return_pct"])
+                self.assertEqual(charged["short_financing_cost_pct"], 0.0)
+        self.assertTrue(financed["assumptions"]["short_costs_included"])
+
+    def test_higher_timeframe_rejects_non_chronological_data(self):
+        rows = self.candles(400)
+        htf = [{"timestamp":"2024-01-02T00:00:00+00:00","close":100},
+               {"timestamp":"2024-01-01T00:00:00+00:00","close":101}]
+        with self.assertRaises(ValueError):
+            run_ema_backtest(rows, fast=8, slow=30, higher_timeframe_candles=htf)
+
     def test_walk_forward_never_records_zero_duration_final_bar_trade(self):
         rows=self.candles(400)
         result=run_ema_walk_forward_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
         self.assertTrue(result["trades"])
         self.assertTrue(all(t["bars_held"] >= 1 for t in result["trades"]))
         self.assertTrue(all(t["exit_index"] > t["entry_index"] for t in result["trades"]))
+
+
+    def test_trend_filter_is_opt_in_and_reports_rule(self):
+        rows=self.candles(400)
+        baseline=run_ema_walk_forward_backtest(rows,fast=8,slow=30,fee_bps=8,slippage_bps=4)
+        filtered=run_ema_walk_forward_backtest(
+            rows,fast=8,slow=30,fee_bps=8,slippage_bps=4,
+            trend_filter=True,trend_lookback=10
+        )
+        self.assertEqual(baseline["engine"],"HAMRAH-EMA-EXPANDING-WALK-FORWARD-v1")
+        self.assertEqual(filtered["engine"],"HAMRAH-EMA-TREND-FILTER-WALK-FORWARD-v1")
+        self.assertTrue(filtered["assumptions"]["trend_filter"])
+        self.assertEqual(filtered["assumptions"]["trend_lookback_bars"],10)
+        self.assertIn("past candles only",filtered["assumptions"]["trend_filter_rule"])
+        self.assertTrue(all(t["bars_held"] >= 1 for t in filtered["trades"]))
+
+    def test_rsi_and_adx_filters_are_opt_in_and_report_assumptions(self):
+        rows=self.candles(400)
+        baseline=run_ema_walk_forward_backtest(rows,fast=8,slow=30)
+        rsi=run_ema_walk_forward_backtest(rows,fast=8,slow=30,rsi_filter=True)
+        adx=run_ema_walk_forward_backtest(rows,fast=8,slow=30,adx_filter=True)
+        self.assertFalse(baseline["assumptions"]["rsi_filter"])
+        self.assertTrue(rsi["assumptions"]["rsi_filter"])
+        self.assertEqual(rsi["assumptions"]["rsi_period"],14)
+        self.assertTrue(adx["assumptions"]["adx_filter"])
+        self.assertEqual(adx["assumptions"]["adx_min"],20.0)
+        self.assertTrue(all(x["bars_held"] >= 1 for x in rsi["trades"] + adx["trades"]))
+
+    def test_rsi_adx_reject_invalid_configuration(self):
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(),rsi_filter=True,rsi_period=2)
+        with self.assertRaises(ValueError):
+            run_ema_backtest(self.candles(),adx_filter=True,adx_min=2)
+
+    def test_trend_filter_rejects_invalid_lookback(self):
+        with self.assertRaises(ValueError):
+            run_ema_walk_forward_backtest(self.candles(400),fast=8,slow=30,
+                                          trend_filter=True,trend_lookback=1)
 
     def test_walk_forward_rejects_short_fold_or_training_window(self):
         with self.assertRaises(ValueError):
