@@ -148,6 +148,31 @@ class BacktestTests(unittest.TestCase):
         self.assertTrue(result["assumptions"]["higher_timeframe_filter"])
         self.assertIn("fully closed", result["assumptions"]["higher_timeframe_rule"])
 
+    def test_future_higher_timeframe_candles_do_not_change_past_signals(self):
+        from datetime import datetime, timezone, timedelta
+        base = self.candles(400)
+        start = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        htf = []
+        price = 100.0
+        for i in range(220):
+            price *= 1.002
+            htf.append({
+                "timestamp": (start + timedelta(hours=4*i)).isoformat(),
+                "open": price, "high": price * 1.01,
+                "low": price * 0.99, "close": price, "volume": 1.0,
+            })
+        future = []
+        future_start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for i in range(200):
+            future.append({
+                "timestamp": (future_start + timedelta(hours=4*i)).isoformat(),
+                "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.0, "volume": 1.0,
+            })
+        kwargs = dict(fast=8, slow=30, base_timeframe_seconds=3600)
+        original = run_ema_backtest(base, higher_timeframe_candles=htf, **kwargs)
+        with_future = run_ema_backtest(base, higher_timeframe_candles=htf + future, **kwargs)
+        self.assertEqual(original["trades"], with_future["trades"])
+
     def test_higher_timeframe_rejects_non_chronological_data(self):
         rows = self.candles(400)
         htf = [{"timestamp":"2024-01-02T00:00:00+00:00","close":100},
