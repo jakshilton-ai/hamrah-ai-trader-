@@ -52,6 +52,41 @@ class PortfolioResearchTests(unittest.TestCase):
         self.assertEqual(eth_first["accepted_trades"][0]["symbol"], "ETHUSD")
         self.assertNotEqual(btc_first["net_return_pct"], eth_first["net_return_pct"])
 
+    def test_signal_strength_policy_selects_strongest_causal_signal(self):
+        rows = self.candles()
+        trades = {
+            "BTCUSD": [{"side": "long", "entry_index": 1, "exit_index": 3,
+                        "entry_price": 101.0, "exit_price": 103.0,
+                        "net_return_pct": 1.0, "signal_strength_atr": 0.8}],
+            "ETHUSD": [{"side": "long", "entry_index": 1, "exit_index": 3,
+                        "entry_price": 101.0, "exit_price": 103.0,
+                        "net_return_pct": 3.0, "signal_strength_atr": 1.4}],
+        }
+        result = simulate_single_slot_portfolio(
+            {"BTCUSD": rows, "ETHUSD": rows}, trades,
+            tie_break_order=["BTCUSD", "ETHUSD"],
+            selection_policy="signal_strength",
+        )
+        self.assertEqual(result["accepted_trades"][0]["symbol"], "ETHUSD")
+        self.assertEqual(result["assumptions"]["selection_policy"], "signal_strength")
+
+    def test_signal_strength_policy_falls_back_to_symbol_priority_when_missing(self):
+        rows = self.candles()
+        trades = {
+            "BTCUSD": [{"side": "long", "entry_index": 1, "exit_index": 3,
+                        "entry_price": 101.0, "exit_price": 103.0,
+                        "net_return_pct": 1.0}],
+            "ETHUSD": [{"side": "long", "entry_index": 1, "exit_index": 3,
+                        "entry_price": 101.0, "exit_price": 103.0,
+                        "net_return_pct": 3.0}],
+        }
+        result = simulate_single_slot_portfolio(
+            {"BTCUSD": rows, "ETHUSD": rows}, trades,
+            tie_break_order=["BTCUSD", "ETHUSD"],
+            selection_policy="signal_strength",
+        )
+        self.assertEqual(result["accepted_trades"][0]["symbol"], "BTCUSD")
+
     def test_tie_break_order_must_be_exact_permutation(self):
         rows = self.candles()
         with self.assertRaises(ValueError):
