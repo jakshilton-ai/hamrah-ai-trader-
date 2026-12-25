@@ -6,6 +6,9 @@ on:
       - "backend/backtesting.py"
       - "backend/historical_market_data.py"
       - "backend/research_trend_filter_comparison.py"
+      - "backend/research_portfolio_risk.py"
+      - "backend/portfolio_research.py"
+      - "backend/tests/test_portfolio_research.py"
       - ".github/workflows/trend-filter-research.yml"
   workflow_dispatch:
 
@@ -26,8 +29,10 @@ jobs:
           python-version: "3.11"
       - name: Install research dependency
         run: python -m pip install httpx==0.28.1
-      - name: Compare baseline and trend filter on public daily history
+      - name: Compare baseline and trend filters on public daily history
         run: python research_trend_filter_comparison.py
+      - name: Evaluate single-slot multi-asset portfolio risk
+        run: python research_portfolio_risk.py
       - name: Upload comparison report
         if: always()
         uses: actions/upload-artifact@v4
