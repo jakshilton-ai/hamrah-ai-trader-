@@ -49,6 +49,16 @@ class BacktestTests(unittest.TestCase):
         self.assertAlmostEqual(result["comparison"]["strategy_minus_buy_hold_pct_points"],
                                result["metrics"]["net_return_pct"]-benchmark["net_return_pct"],places=4)
 
+
+    def test_holdout_trend_filter_is_opt_in(self):
+        rows=self.candles(300)
+        result=run_ema_holdout_backtest(
+            rows,fast=8,slow=30,fee_bps=8,slippage_bps=4,
+            trend_filter=True,trend_lookback=10
+        )
+        self.assertEqual(result["engine"],"HAMRAH-EMA-TREND-FILTER-HOLDOUT-v1")
+        self.assertTrue(result["assumptions"]["trend_filter"])
+
     def test_holdout_rejects_too_short_or_invalid_fraction(self):
         with self.assertRaises(ValueError):
             run_ema_holdout_backtest(self.candles(80),fast=8,slow=30)
