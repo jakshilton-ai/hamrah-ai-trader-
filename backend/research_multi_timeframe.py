@@ -42,6 +42,27 @@ def metrics(result: dict) -> dict:
     }
 
 
+def compact_metrics(result: dict) -> dict:
+    return {
+        "trade_count": result["metrics"]["trade_count"],
+        "win_rate_pct": result["metrics"]["win_rate_pct"],
+        "net_return_pct": result["metrics"]["net_return_pct"],
+        "max_single_fold_drawdown_pct": result["metrics"]["max_drawdown_pct"],
+        "profit_factor": result["metrics"]["profit_factor"],
+        "minimum_trade_sample_met": result["metrics"]["minimum_trade_sample_met"],
+        "folds": [
+            {
+                "fold": fold["fold"],
+                "trade_count": fold["trade_count"],
+                "net_return_pct": fold["net_return_pct"],
+                "max_drawdown_pct": fold["max_drawdown_pct"],
+                "profit_factor": fold["profit_factor"],
+            }
+            for fold in result["folds"]
+        ],
+    }
+
+
 async def main() -> None:
     report = {
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -78,16 +99,45 @@ async def main() -> None:
             }
             continue
         common = dict(
-            fast=20, slow=50, fee_bps=10.0, slippage_bps=5.0,
-            max_hold_bars=48, folds=4, initial_train_fraction=0.40,
+            fast=20, slow=50, max_hold_bars=48, folds=4,
+            initial_train_fraction=0.40,
             short_financing_bps_per_bar=2.0 / 24.0,
         )
-        baseline = run_ema_walk_forward_backtest(hourly, **common)
+        baseline = run_ema_walk_forward_backtest(
+            hourly, fee_bps=10.0, slippage_bps=5.0, **common
+        )
         mtf = run_ema_walk_forward_backtest(
-            hourly, higher_timeframe_candles=four_hour,
+            hourly, fee_bps=10.0, slippage_bps=5.0,
+            higher_timeframe_candles=four_hour,
             higher_timeframe_seconds=14400, base_timeframe_seconds=3600,
             **common,
         )
+        cost_sensitivity = {
+            "base_10_fee_5_slippage_bps_per_side": {
+                "fee_bps_per_side": 10.0, "slippage_bps_per_side": 5.0,
+                "baseline_1h": compact_metrics(baseline),
+                "confirmed_1h_plus_4h": compact_metrics(mtf),
+            }
+        }
+        for label, fee, slippage in (
+            ("moderate_15_fee_10_slippage_bps_per_side", 15.0, 10.0),
+            ("stress_25_fee_20_slippage_bps_per_side", 25.0, 20.0),
+        ):
+            cost_baseline = run_ema_walk_forward_backtest(
+                hourly, fee_bps=fee, slippage_bps=slippage, **common
+            )
+            cost_mtf = run_ema_walk_forward_backtest(
+                hourly, fee_bps=fee, slippage_bps=slippage,
+                higher_timeframe_candles=four_hour,
+                higher_timeframe_seconds=14400, base_timeframe_seconds=3600,
+                **common,
+            )
+            cost_sensitivity[label] = {
+                "fee_bps_per_side": fee,
+                "slippage_bps_per_side": slippage,
+                "baseline_1h": compact_metrics(cost_baseline),
+                "confirmed_1h_plus_4h": compact_metrics(cost_mtf),
+            }
         report["symbols"][symbol] = {
             "status": "evaluated",
             "hourly_candles": len(hourly),
@@ -96,6 +146,7 @@ async def main() -> None:
             "last_hourly_candle": hourly[-1]["timestamp"],
             "baseline_1h": metrics(baseline),
             "confirmed_1h_plus_4h": metrics(mtf),
+            "cost_sensitivity": cost_sensitivity,
             "delta_vs_baseline": {
                 "trade_count": mtf["metrics"]["trade_count"] - baseline["metrics"]["trade_count"],
                 "net_return_pct_points": round(
