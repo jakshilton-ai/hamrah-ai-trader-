@@ -30,6 +30,11 @@ EXECUTION_BOOK_INTERVAL = max(120, int(os.getenv("EXECUTION_BOOK_WATCH_INTERVAL_
 AUTONOMOUS_RESEARCH_INTERVAL = max(300, int(os.getenv("AUTONOMOUS_RESEARCH_INTERVAL_SECONDS", "900")))
 AUTONOMOUS_RESEARCH_SYMBOLS = ("BTCUSD", "ETHUSD")
 AUTONOMOUS_RESEARCH_TIMEFRAMES = ("1h", "4h", "1d")
+PAPER_DECISION_INTERVAL = max(300, int(os.getenv("PAPER_DECISION_INTERVAL_SECONDS", "900")))
+PAPER_DECISION_ACTIONS = {
+    "awaiting_owner_approval", "manage_existing", "cooldown",
+    "ai_selection_required", "wait",
+}
 DEFAULT_TRADERS = (
     "Michael Saylor,Arthur Hayes,Peter Brandt,Raoul Pal,"
     "Changpeng Zhao,CZ,Cathie Wood"
@@ -74,6 +79,10 @@ STATUS = {
     "autonomous_research_last_run": None,
     "autonomous_research_last_result": None,
     "autonomous_research_last_error": None,
+    "paper_decision_agent": "stopped",
+    "paper_decision_last_run": None,
+    "paper_decision_last_result": None,
+    "paper_decision_last_error": None,
     "ollama_model": OLLAMA_MODEL,
     "ollama_last_error": None,
     "ollama_last_duration_seconds": None,
@@ -949,6 +958,7 @@ def _agent_error_key(agent: str) -> str:
         "market_agent": "market_last_error",
         "trader_agent": "trader_last_error",
         "autonomous_research_agent": "autonomous_research_last_error",
+        "paper_decision_agent": "paper_decision_last_error",
     }.get(agent, f"{agent}_last_error")
 
 
@@ -1694,6 +1704,66 @@ async def autonomous_research_cycle() -> dict:
     }
 
 
+async def paper_decision_cycle() -> dict:
+    """Run HAMRAH's existing risk-gated AI scan and store proposals for owner review only."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Worker token and API base URL are required for paper decision scans.")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=8.0)) as client:
+        response = await client.post(
+            f"{API_BASE}/api/paper/auto-cycle",
+            headers={"X-Research-Token": TOKEN},
+        )
+        if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
+            raise RuntimeError(
+                f"Paper decision scan temporarily unavailable (HTTP {response.status_code})."
+            )
+        response.raise_for_status()
+        result = response.json()
+    action = result.get("action")
+    if action not in PAPER_DECISION_ACTIONS:
+        raise RuntimeError("Paper decision response contained an unknown or unsafe action.")
+    if result.get("live_trading") is True or result.get("paper_trade_created") is True:
+        raise RuntimeError("Paper decision response violated approval-before-open policy.")
+    scan = result.get("scan") if isinstance(result.get("scan"), dict) else {}
+    selected = result.get("selected") if isinstance(result.get("selected"), dict) else {}
+    fingerprint = _fingerprint(
+        "paper_decision", action,
+        str(selected.get("scan_symbol") or selected.get("symbol") or ""),
+        str((scan.get("selection") or {}).get("mode")),
+        str(result.get("message", "")),
+        str(int(datetime.now(timezone.utc).timestamp() // 300)),
+    )
+    symbol = str(selected.get("scan_symbol") or selected.get("symbol") or "BTCUSD")[:24]
+    record = {
+        "agent": "market_intelligence", "market": "Crypto", "symbol": symbol,
+        "observed_at": _now(), "source": "HAMRAH AI paper decision engine",
+        "source_url": None, "observation_type": "paper_decision_proposal",
+        "summary": (
+            f"Paper decision: action={action}; selected={symbol}; "
+            f"owner approval required before any new paper entry."
+        )[:1200],
+        "fingerprint": fingerprint,
+        "data": {
+            "action": action, "selected": selected,
+            "selection": scan.get("selection"),
+            "decision_diagnostics": selected.get("decision_diagnostics"),
+            "owner_approval_required": action == "awaiting_owner_approval",
+            "paper_trade_created": False, "live_trading": False,
+            "message": str(result.get("message", ""))[:1000],
+        },
+    }
+    stored = await _persist(record)
+    STATUS["paper_decision_last_run"] = _now()
+    STATUS["paper_decision_agent"] = "active"
+    _clear_agent_error("paper_decision_agent")
+    return {
+        "action": action, "selected_symbol": symbol,
+        "owner_approval_required": action == "awaiting_owner_approval",
+        "stored": bool(stored), "interval_seconds": PAPER_DECISION_INTERVAL,
+        "paper_trade_created": False, "live_trading": False,
+    }
+
+
 async def _run_loop(name: str, cycle, interval: int) -> None:
     while True:
         try:
@@ -1725,6 +1795,7 @@ def start_watchers() -> list[asyncio.Task]:
         asyncio.create_task(_run_loop("trader_agent", trader_intelligence_cycle, TRADER_INTERVAL)),
         asyncio.create_task(_run_loop("execution_book_agent", execution_book_collection_cycle, EXECUTION_BOOK_INTERVAL)),
         asyncio.create_task(_run_loop("autonomous_research_agent", autonomous_research_cycle, AUTONOMOUS_RESEARCH_INTERVAL)),
+        asyncio.create_task(_run_loop("paper_decision_agent", paper_decision_cycle, PAPER_DECISION_INTERVAL)),
     ])
     return TASKS
 
@@ -1747,6 +1818,7 @@ def watcher_status() -> dict:
         "trader_interval_seconds": TRADER_INTERVAL,
         "execution_book_interval_seconds": EXECUTION_BOOK_INTERVAL,
         "autonomous_research_interval_seconds": AUTONOMOUS_RESEARCH_INTERVAL,
+        "paper_decision_interval_seconds": PAPER_DECISION_INTERVAL,
         "rss_sources": len(RSS_URLS),
         "watched_traders": WATCHED_TRADERS,
         "market_symbols": list(SYMBOLS),
@@ -1755,6 +1827,7 @@ def watcher_status() -> dict:
             "market_agent": "Multi-timeframe public OHLC/candle/volatility/volume monitoring",
             "trader_agent": "Public whale-activity reports and named-trader disclosures via RSS",
             "autonomous_research_agent": "Regime-aware walk-forward and untouched holdout research; no order execution",
+            "paper_decision_agent": "Risk-gated multi-agent AI scan; produces owner-approved paper proposals only",
         },
         "persistence": "Neon PostgreSQL via HAMRAH API",
         "live_trading": False,
