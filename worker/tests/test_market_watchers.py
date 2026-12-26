@@ -3,10 +3,54 @@ from unittest.mock import AsyncMock, patch
 import market_watchers as mw
 from datetime import datetime, timedelta, timezone
 
-from market_watchers import detect_market_choch, classify_market_structure, detect_market_bos, detect_market_swings, candle_metrics, parse_rss, _fingerprint, _validate_market_summary, _validate_market_insight_fields, _summaries_too_similar, _valid_trader_extraction, _build_market_summary, _sanitize_trader_extraction
+from market_watchers import detect_market_choch, classify_market_structure, detect_market_bos, detect_market_swings, candle_metrics, parse_rss, _fingerprint, _autonomous_research_evaluation_fingerprint, _validate_market_summary, _validate_market_insight_fields, _summaries_too_similar, _valid_trader_extraction, _build_market_summary, _sanitize_trader_extraction
 
 
 class MarketWatcherTests(unittest.TestCase):
+    def test_autonomous_research_identity_is_stable_but_changes_with_policy(self):
+        result = {
+            "engine": "HAMRAH-AUTONOMOUS-REGIME-RESEARCH-v1",
+            "acceptance_policy": {
+                "minimum_training_trades": 100,
+                "minimum_holdout_trades": 10,
+                "requires_positive_net_return": True,
+            },
+        }
+        args = {
+            "symbol": "BTCUSD", "interval": "1h", "result": result,
+            "dataset_fingerprint": "a" * 64,
+            "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+        }
+        first = _autonomous_research_evaluation_fingerprint(**args)
+        repeated = _autonomous_research_evaluation_fingerprint(**args)
+        changed_policy = {
+            **result,
+            "acceptance_policy": {
+                **result["acceptance_policy"],
+                "minimum_training_trades": 5,
+            },
+        }
+        changed = _autonomous_research_evaluation_fingerprint(
+            **{**args, "result": changed_policy}
+        )
+        self.assertEqual(first, repeated)
+        self.assertNotEqual(first, changed)
+
+    def test_autonomous_research_identity_rejects_missing_policy_or_engine(self):
+        base = {
+            "symbol": "BTCUSD", "interval": "1h",
+            "dataset_fingerprint": "a" * 64,
+            "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+        }
+        with self.assertRaisesRegex(RuntimeError, "acceptance policy"):
+            _autonomous_research_evaluation_fingerprint(
+                **base, result={"engine": "research-v1"}
+            )
+        with self.assertRaisesRegex(RuntimeError, "engine identity"):
+            _autonomous_research_evaluation_fingerprint(
+                **base, result={"acceptance_policy": {"minimum_training_trades": 100}}
+            )
+
     def setUp(self):
         self.candles = []
         for i in range(25):
@@ -1289,6 +1333,15 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
                     "historical_candle_count": 512, "holdout_result": None,
                     "dataset_fingerprint": "a" * 64,
                     "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+                    "engine": "HAMRAH-AUTONOMOUS-REGIME-RESEARCH-v1",
+                    "acceptance_policy": {
+                        "minimum_training_trades": 100,
+                        "minimum_holdout_trades": 10,
+                        "requires_positive_net_return": True,
+                        "requires_profit_factor_gt_one": True,
+                        "requires_drawdown_at_or_below_pct": 25.0,
+                        "requires_outperformance_vs_buy_and_hold": True,
+                    },
                 })
 
         fake = FakeClient()
@@ -1319,6 +1372,7 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
         for call in persist.await_args_list:
             self.assertEqual(call.args[0]["observation_type"], "autonomous_research_result")
             self.assertFalse(call.args[0]["data"]["paper_trade_created"])
+            self.assertEqual(call.args[0]["data"]["evaluation_identity_version"], "v2")
         mw.STATUS.clear()
         mw.STATUS.update(original_status)
 
