@@ -46,13 +46,16 @@ class AutonomousResearchTests(unittest.TestCase):
                     "max_drawdown_pct": 7.0, "profit_factor": 1.4,
                 },
                 "benchmark": {"net_return_pct": 1.0},
-                "comparison": {"strategy_minus_buy_hold_pct_points": 2.0},
+                "comparison": {"strategy_minus_buy_hold_pct_points": 2.0, "outperformed_buy_and_hold": True},
                 "evaluation": {"parameter_fitting": False},
             }
 
         with patch("autonomous_research.run_ema_walk_forward_backtest", side_effect=fake_walk_forward), \
              patch("autonomous_research.run_ema_holdout_backtest", side_effect=fake_holdout):
-            result = run_autonomous_ema_research(candles, symbol="BTCUSD", interval="1h")
+            result = run_autonomous_ema_research(
+                candles, symbol="BTCUSD", interval="1h",
+                minimum_training_trades=5, minimum_holdout_trades=3,
+            )
 
         self.assertTrue(training_calls)
         self.assertTrue(all(length == 280 for length in training_calls))
@@ -63,6 +66,52 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertFalse(result["paper_trade_created"])
         self.assertFalse(result["live_trading"])
 
+    def test_default_training_gate_requires_at_least_100_walk_forward_trades(self):
+        candles = sample_candles(400)
+        with patch("autonomous_research.run_ema_walk_forward_backtest", return_value={
+            "metrics": {
+                "trade_count": 99, "net_return_pct": 6.0,
+                "max_drawdown_pct": 5.0, "profit_factor": 1.6,
+                "minimum_trade_sample_met": False,
+            }
+        }), patch("autonomous_research.run_ema_holdout_backtest") as holdout:
+            result = run_autonomous_ema_research(candles, symbol="BTCUSD", interval="1h")
+        self.assertEqual(result["acceptance_policy"]["minimum_training_trades"], 100)
+        self.assertEqual(result["status"], "no_training_candidate_passed")
+        holdout.assert_not_called()
+
+    def test_holdout_requires_minimum_sample_and_buy_hold_outperformance(self):
+        candles = sample_candles(400)
+        training = {"metrics": {
+            "trade_count": 100, "net_return_pct": 6.0,
+            "max_drawdown_pct": 5.0, "profit_factor": 1.6,
+        }}
+        weak_holdout = {
+            "metrics": {
+                "trade_count": 9, "net_return_pct": 3.0,
+                "max_drawdown_pct": 7.0, "profit_factor": 1.4,
+            },
+            "benchmark": {"net_return_pct": 1.0},
+            "comparison": {"outperformed_buy_and_hold": True},
+            "evaluation": {"parameter_fitting": False},
+        }
+        with patch("autonomous_research.run_ema_walk_forward_backtest", return_value=training):
+            with patch("autonomous_research.run_ema_holdout_backtest", return_value=weak_holdout):
+                result = run_autonomous_ema_research(candles, symbol="BTCUSD", interval="1h")
+        self.assertFalse(result["holdout_result"]["gates"]["minimum_trade_count_met"])
+        self.assertEqual(result["status"], "rejected_on_untouched_holdout")
+
+        underperforming = {
+            **weak_holdout,
+            "metrics": {**weak_holdout["metrics"], "trade_count": 10},
+            "comparison": {"outperformed_buy_and_hold": False},
+        }
+        with patch("autonomous_research.run_ema_walk_forward_backtest", return_value=training):
+            with patch("autonomous_research.run_ema_holdout_backtest", return_value=underperforming):
+                result = run_autonomous_ema_research(candles, symbol="BTCUSD", interval="1h")
+        self.assertTrue(result["holdout_result"]["gates"]["minimum_trade_count_met"])
+        self.assertFalse(result["holdout_result"]["gates"]["outperformed_buy_and_hold"])
+        self.assertEqual(result["status"], "rejected_on_untouched_holdout")
     def test_no_training_candidate_fails_closed_without_holdout(self):
         candles = sample_candles(400)
         with patch("autonomous_research.run_ema_walk_forward_backtest", return_value={
