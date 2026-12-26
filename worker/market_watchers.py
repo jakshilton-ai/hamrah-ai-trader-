@@ -847,7 +847,7 @@ async def _load_owner_context() -> str:
         return _OWNER_CONTEXT_CACHE
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(8.0, connect=3.0), trust_env=False
+            timeout=httpx.Timeout(12.0, connect=5.0), trust_env=True
         ) as client:
             response = await client.get(
                 f"{API_BASE}/api/research/owner-context",

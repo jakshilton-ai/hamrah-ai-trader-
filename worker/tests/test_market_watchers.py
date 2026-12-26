@@ -1201,13 +1201,14 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(mw, "TOKEN", "worker-secret"), \
              patch.object(mw, "API_BASE", "https://api.example.test"), \
-             patch.object(mw.httpx, "AsyncClient", return_value=client):
+             patch.object(mw.httpx, "AsyncClient", return_value=client) as async_client_factory:
             first = await mw._load_owner_context()
             second = await mw._load_owner_context()
 
         self.assertIn("Live trading stays disabled.", first)
         self.assertEqual(first, second)
         client.get.assert_awaited_once()
+        self.assertIs(async_client_factory.call_args.kwargs["trust_env"], True)
         self.assertEqual(
             client.get.await_args.kwargs["headers"]["X-Research-Token"],
             "worker-secret",
