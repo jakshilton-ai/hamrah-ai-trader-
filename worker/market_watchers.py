@@ -1,4 +1,4 @@
-﻿"""Two continuous research agents for HAMRAH.
+"""Two continuous research agents for HAMRAH.
 
 Agent 1 monitors multi-timeframe public OHLC candles, volatility, volume and trend.
 Agent 2 monitors publicly reported whale activity and disclosures/statements by known traders via RSS/news feeds.
@@ -115,6 +115,35 @@ def _now() -> str:
 
 def _fingerprint(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+AUTONOMOUS_RESEARCH_IDENTITY_VERSION = "v2"
+
+
+def _autonomous_research_evaluation_fingerprint(
+    *, symbol: str, interval: str, result: dict,
+    dataset_fingerprint: str, latest_candle_timestamp: str,
+    fee_bps: float = 10.0, slippage_bps: float = 5.0,
+    training_fraction: float = 0.70,
+) -> str:
+    """Identify one dataset evaluated under one explicit research policy/configuration."""
+    acceptance_policy = result.get("acceptance_policy")
+    engine = result.get("engine")
+    if not isinstance(acceptance_policy, dict) or not acceptance_policy:
+        raise RuntimeError("Autonomous research response is missing its acceptance policy.")
+    if not isinstance(engine, str) or not engine.strip():
+        raise RuntimeError("Autonomous research response is missing its research engine identity.")
+    policy_json = json.dumps(
+        acceptance_policy, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
+    return _fingerprint(
+        "autonomous_research_evaluation",
+        AUTONOMOUS_RESEARCH_IDENTITY_VERSION,
+        symbol, interval, dataset_fingerprint, latest_candle_timestamp,
+        engine, policy_json,
+        f"fee_bps={fee_bps:.12g}",
+        f"slippage_bps={slippage_bps:.12g}",
+        f"training_fraction={training_fraction:.12g}",
+    )
 
 
 def candle_metrics(candles: list[dict], timeframe: str | None = None, symbol: str | None = None) -> dict:
@@ -1692,15 +1721,13 @@ async def autonomous_research_cycle() -> dict:
                         f"Autonomous research response is missing latest candle timestamp "
                         f"for {symbol}/{timeframe}."
                     )
-                fingerprint = _fingerprint(
-                    "autonomous_research", symbol, timeframe,
-                    dataset_fingerprint, latest_candle_timestamp,
-                    "fee_bps=10.0", "slippage_bps=5.0",
-                    "training_fraction=0.70",
-                    str(result.get("regime", {}).get("regime")),
-                    str(result.get("historical_candle_count")),
-                    str((result.get("holdout_result") or {}).get("metrics", {})),
+                fingerprint = _autonomous_research_evaluation_fingerprint(
+                    symbol=symbol, interval=timeframe, result=result,
+                    dataset_fingerprint=dataset_fingerprint,
+                    latest_candle_timestamp=latest_candle_timestamp,
+                    fee_bps=10.0, slippage_bps=5.0, training_fraction=0.70,
                 )
+                result["evaluation_identity_version"] = AUTONOMOUS_RESEARCH_IDENTITY_VERSION
                 summary = (
                     f"Autonomous research {symbol}/{timeframe}: "
                     f"regime={result.get('regime', {}).get('regime')}; "
