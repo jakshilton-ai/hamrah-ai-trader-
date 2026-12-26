@@ -1286,6 +1286,8 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
                     "research_only": True, "live_trading": False,
                     "paper_trade_created": False, "active_strategy_changed": False,
                     "historical_candle_count": 512, "holdout_result": None,
+                    "dataset_fingerprint": "a" * 64,
+                    "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
                 })
 
         fake = FakeClient()
@@ -1318,6 +1320,41 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(call.args[0]["data"]["paper_trade_created"])
         mw.STATUS.clear()
         mw.STATUS.update(original_status)
+
+    async def test_cycle_rejects_missing_or_invalid_dataset_identity(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "regime": {"regime": "ranging"},
+                    "decision": "wait",
+                    "research_only": True,
+                    "live_trading": False,
+                    "paper_trade_created": False,
+                    "active_strategy_changed": False,
+                    "dataset_fingerprint": "invalid",
+                    "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+                }
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        persist = AsyncMock()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with patch.object(mw, "_persist", new=persist):
+                        with self.assertRaisesRegex(RuntimeError, "invalid dataset identity"):
+                            await mw.autonomous_research_cycle()
+        persist.assert_not_awaited()
+
 
     async def test_cycle_rejects_response_that_claims_trade_execution(self):
         class FakeResponse:
