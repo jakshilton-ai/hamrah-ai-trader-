@@ -74,14 +74,18 @@ def _profit_factor_gt_one(value):
 
 def run_autonomous_ema_research(
     candles, *, symbol, interval, fee_bps=10.0, slippage_bps=5.0,
-    training_fraction=0.70, minimum_training_trades=5,
-    minimum_holdout_trades=3, max_acceptable_drawdown_pct=25.0,
+    training_fraction=0.70, minimum_training_trades=100,
+    minimum_holdout_trades=10, max_acceptable_drawdown_pct=25.0,
 ):
     """Select candidates on a walk-forward training segment, then test once on untouched tail."""
     if not 0.60 <= training_fraction <= 0.80:
         raise ValueError("training_fraction must be between 0.60 and 0.80")
     if len(candles) < 300:
         raise ValueError("At least 300 candles are required for autonomous research")
+    if not isinstance(minimum_training_trades, int) or minimum_training_trades < 1:
+        raise ValueError("minimum_training_trades must be a positive integer")
+    if not isinstance(minimum_holdout_trades, int) or minimum_holdout_trades < 1:
+        raise ValueError("minimum_holdout_trades must be a positive integer")
     regime = classify_market_regime(candles)
     split = int(len(candles) * training_fraction)
     if split < 240 or len(candles) - split < 60:
@@ -133,6 +137,14 @@ def run_autonomous_ema_research(
             "fraction_pct": round((len(candles) - split) / len(candles) * 100, 2),
             "untouched_until_candidate_selection": True,
         },
+        "acceptance_policy": {
+            "minimum_training_trades": minimum_training_trades,
+            "minimum_holdout_trades": minimum_holdout_trades,
+            "requires_positive_net_return": True,
+            "requires_profit_factor_gt_one": True,
+            "requires_drawdown_at_or_below_pct": max_acceptable_drawdown_pct,
+            "requires_outperformance_vs_buy_and_hold": True,
+        },
         "candidate_count": len(evaluated), "candidates": evaluated,
         "selected_candidate": None, "holdout_result": None,
         "active_strategy_changed": False, "paper_trade_created": False,
@@ -157,17 +169,21 @@ def run_autonomous_ema_research(
     )
     metrics = holdout_result["metrics"]
     holdout_trades = int(metrics["trade_count"])
-    holdout_passed = (
-        holdout_trades >= minimum_holdout_trades
-        and float(metrics["net_return_pct"]) > 0
-        and _profit_factor_gt_one(metrics["profit_factor"])
-        and float(metrics["max_drawdown_pct"]) <= max_acceptable_drawdown_pct
-    )
+    comparison = holdout_result.get("comparison") or {}
+    holdout_gates = {
+        "minimum_trade_count_met": holdout_trades >= minimum_holdout_trades,
+        "positive_net_return": float(metrics["net_return_pct"]) > 0,
+        "profit_factor_gt_one": _profit_factor_gt_one(metrics["profit_factor"]),
+        "drawdown_within_limit": float(metrics["max_drawdown_pct"]) <= max_acceptable_drawdown_pct,
+        "outperformed_buy_and_hold": comparison.get("outperformed_buy_and_hold") is True,
+    }
+    holdout_passed = all(holdout_gates.values())
     base["holdout_result"] = {
         "metrics": metrics,
         "benchmark": holdout_result.get("benchmark"),
         "comparison": holdout_result.get("comparison"),
         "evaluation": holdout_result.get("evaluation"),
+        "gates": holdout_gates,
         "passed": holdout_passed,
     }
     base["status"] = "research_candidate_passed" if holdout_passed else "rejected_on_untouched_holdout"
@@ -175,6 +191,6 @@ def run_autonomous_ema_research(
     base["reason"] = (
         "Candidate passed the untouched chronological holdout; owner review is still required before any strategy change."
         if holdout_passed else
-        "The selected training candidate failed the untouched holdout gates; no strategy change is permitted."
+        "The selected training candidate failed one or more holdout gates, including minimum sample and Buy & Hold outperformance; no strategy change is permitted."
     )
     return base
