@@ -112,6 +112,7 @@ class AutonomousResearchTests(unittest.TestCase):
         self.assertTrue(result["holdout_result"]["gates"]["minimum_trade_count_met"])
         self.assertFalse(result["holdout_result"]["gates"]["outperformed_buy_and_hold"])
         self.assertEqual(result["status"], "rejected_on_untouched_holdout")
+
     def test_no_training_candidate_fails_closed_without_holdout(self):
         candles = sample_candles(400)
         with patch("autonomous_research.run_ema_walk_forward_backtest", return_value={
