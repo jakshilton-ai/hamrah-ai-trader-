@@ -1592,6 +1592,22 @@ async def autonomous_market_research(
 
     if not quality.get("valid"):
         raise HTTPException(422, "Autonomous research blocked by market data quality gate.")
+    dataset_rows = [
+        {
+            "timestamp": str(candle["timestamp"]),
+            "open": float(candle["open"]),
+            "high": float(candle["high"]),
+            "low": float(candle["low"]),
+            "close": float(candle["close"]),
+            "volume": float(candle.get("volume", 0) or 0),
+        }
+        for candle in candles
+    ]
+    dataset_encoded = json.dumps(
+        {"symbol": payload.symbol, "interval": payload.interval, "candles": dataset_rows},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    dataset_fingerprint = hashlib.sha256(dataset_encoded.encode("utf-8")).hexdigest()
     try:
         result = run_autonomous_ema_research(
             candles, symbol=payload.symbol, interval=payload.interval,
@@ -1603,6 +1619,8 @@ async def autonomous_market_research(
     result.update({
         "data_source": data_source, "data_quality": quality,
         "history_mode": history_mode, "historical_candle_count": len(candles),
+        "dataset_fingerprint": dataset_fingerprint,
+        "latest_candle_timestamp": dataset_rows[-1]["timestamp"],
         "research_only": True,
     })
     return result

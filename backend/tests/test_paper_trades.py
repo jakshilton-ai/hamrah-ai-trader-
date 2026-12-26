@@ -462,6 +462,58 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(market_mock.await_count, 1)
         self.assertNotIn("paper_trade_created", body)
 
+    async def test_autonomous_research_fingerprint_tracks_exact_dataset(self):
+        from datetime import datetime, timedelta, timezone
+
+        self._insert_autonomous_research_candles()
+        now = datetime.now(timezone.utc)
+        start = now - timedelta(hours=300)
+        fresh = []
+        for i in range(300):
+            opening = 100.0 + i * 0.1
+            fresh.append({
+                "timestamp": (start + timedelta(hours=i)).isoformat(),
+                "open": opening, "high": opening + 0.2,
+                "low": opening - 0.2, "close": opening + 0.05,
+                "volume": 10.0,
+            })
+
+        changed = [dict(candle) for candle in fresh]
+        changed[-1]["close"] += 0.01
+        provider_result = {
+            "quality": {"valid": True, "issues": [], "score": 100},
+            "source": "Kraken public OHLC",
+        }
+        responses = [
+            {**provider_result, "candles": fresh},
+            {**provider_result, "candles": fresh},
+            {**provider_result, "candles": changed},
+        ]
+
+        with patch.object(
+            api, "market_klines", new=AsyncMock(side_effect=responses)
+        ), patch.object(
+            api, "run_autonomous_ema_research",
+            return_value={"action": "wait", "reason": "test"},
+        ):
+            bodies = []
+            for _ in range(3):
+                response = await self.client.post(
+                    "/api/research/autonomous",
+                    headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+                    json={"symbol": "BTCUSD", "interval": "1h"},
+                )
+                self.assertEqual(response.status_code, 200, response.text)
+                bodies.append(response.json())
+
+        fingerprints = [body["dataset_fingerprint"] for body in bodies]
+        self.assertRegex(fingerprints[0], r"^[0-9a-f]{64}$")
+        self.assertEqual(fingerprints[0], fingerprints[1])
+        self.assertNotEqual(fingerprints[0], fingerprints[2])
+        self.assertEqual(
+            bodies[0]["latest_candle_timestamp"], fresh[-1]["timestamp"]
+        )
+
     async def test_autonomous_research_rejects_structurally_invalid_history(self):
         self._insert_autonomous_research_candles(malformed=True)
 

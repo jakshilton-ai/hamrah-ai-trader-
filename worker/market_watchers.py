@@ -1673,8 +1673,30 @@ async def autonomous_research_cycle() -> dict:
                         or result.get("active_strategy_changed") is not False
                         or result.get("research_only") is not True):
                     raise RuntimeError("Autonomous research response violated research-only policy.")
+                dataset_fingerprint = result.get("dataset_fingerprint")
+                if (
+                    not isinstance(dataset_fingerprint, str)
+                    or len(dataset_fingerprint) != 64
+                    or any(char not in "0123456789abcdef" for char in dataset_fingerprint)
+                ):
+                    raise RuntimeError(
+                        f"Autonomous research response has invalid dataset identity "
+                        f"for {symbol}/{timeframe}."
+                    )
+                latest_candle_timestamp = result.get("latest_candle_timestamp")
+                if (
+                    not isinstance(latest_candle_timestamp, str)
+                    or not latest_candle_timestamp.strip()
+                ):
+                    raise RuntimeError(
+                        f"Autonomous research response is missing latest candle timestamp "
+                        f"for {symbol}/{timeframe}."
+                    )
                 fingerprint = _fingerprint(
                     "autonomous_research", symbol, timeframe,
+                    dataset_fingerprint, latest_candle_timestamp,
+                    "fee_bps=10.0", "slippage_bps=5.0",
+                    "training_fraction=0.70",
                     str(result.get("regime", {}).get("regime")),
                     str(result.get("historical_candle_count")),
                     str((result.get("holdout_result") or {}).get("metrics", {})),
