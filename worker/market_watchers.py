@@ -31,6 +31,11 @@ AUTONOMOUS_RESEARCH_INTERVAL = max(300, int(os.getenv("AUTONOMOUS_RESEARCH_INTER
 AUTONOMOUS_RESEARCH_SYMBOLS = ("BTCUSD", "ETHUSD")
 AUTONOMOUS_RESEARCH_TIMEFRAMES = ("1h", "4h", "1d")
 PAPER_DECISION_INTERVAL = max(300, int(os.getenv("PAPER_DECISION_INTERVAL_SECONDS", "900")))
+HISTORICAL_BACKFILL_INTERVAL = max(900, int(os.getenv("HISTORICAL_BACKFILL_INTERVAL_SECONDS", "900")))
+HISTORICAL_BACKFILL_INITIAL_DELAY = 60
+HISTORICAL_BACKFILL_PAIRS = (("BTCUSD", "1h"), ("BTCUSD", "1d"), ("ETHUSD", "1h"), ("ETHUSD", "1d"))
+HISTORICAL_BACKFILL_SEGMENTS = 20
+HISTORICAL_BACKFILL_SEGMENT_DAYS = 90
 PAPER_DECISION_ACTIONS = {
     "awaiting_owner_approval", "manage_existing", "cooldown",
     "ai_selection_required", "wait",
@@ -83,6 +88,10 @@ STATUS = {
     "paper_decision_last_run": None,
     "paper_decision_last_result": None,
     "paper_decision_last_error": None,
+    "historical_backfill_agent": "stopped",
+    "historical_backfill_last_run": None,
+    "historical_backfill_last_result": None,
+    "historical_backfill_last_error": None,
     "ollama_model": OLLAMA_MODEL,
     "ollama_last_error": None,
     "ollama_last_duration_seconds": None,
@@ -1824,7 +1833,65 @@ async def paper_decision_cycle() -> dict:
     }
 
 
-async def _run_loop(name: str, cycle, interval: int) -> None:
+async def historical_backfill_cycle() -> dict:
+    """Fetch exactly one fixed-scope historical segment; never trades or persists locally."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Historical backfill requires the configured Worker token and API base.")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=8.0)) as client:
+        response = await client.post(
+            f"{API_BASE}/api/research/history/backfill/next",
+            headers={"X-Research-Token": TOKEN},
+        )
+        response.raise_for_status()
+        result = response.json()
+    if not isinstance(result, dict):
+        raise RuntimeError("Historical backfill returned a non-object response.")
+    if result.get("research_only") is not True or result.get("live_trading") is not False:
+        raise RuntimeError("Historical backfill response violated the research-only policy.")
+    status = result.get("status")
+    symbol, interval = result.get("symbol"), result.get("interval")
+    if status == "completed" and symbol is None and interval is None:
+        summary = {"status": "completed", "segments_remaining": 0}
+        queue_finished = True
+    elif status in {"pending", "completed"}:
+        # A completed status with segment fields means only this pair finished.
+        if (symbol, interval) not in HISTORICAL_BACKFILL_PAIRS:
+            raise RuntimeError("Historical backfill returned a symbol/interval outside the fixed allowlist.")
+        index = result.get("segment_index")
+        if (not isinstance(index, int) or isinstance(index, bool)
+                or not 0 <= index < HISTORICAL_BACKFILL_SEGMENTS):
+            raise RuntimeError("Historical backfill returned an invalid segment index.")
+        if result.get("segments_total") != HISTORICAL_BACKFILL_SEGMENTS:
+            raise RuntimeError("Historical backfill returned an unexpected segment count.")
+        if result.get("requested_days") != HISTORICAL_BACKFILL_SEGMENT_DAYS:
+            raise RuntimeError("Historical backfill returned an unexpected segment duration.")
+        if result.get("end_days_ago") != index * HISTORICAL_BACKFILL_SEGMENT_DAYS:
+            raise RuntimeError("Historical backfill returned an inconsistent segment cursor.")
+        if result.get("segments_completed") != index + 1:
+            raise RuntimeError("Historical backfill returned an inconsistent completed-segment count.")
+        if status == "completed" and index != HISTORICAL_BACKFILL_SEGMENTS - 1:
+            raise RuntimeError("Historical backfill marked a non-final segment as completed.")
+        summary = {
+            "status": status, "symbol": symbol, "interval": interval,
+            "segment_index": index, "segments_completed": result["segments_completed"],
+            "segments_total": HISTORICAL_BACKFILL_SEGMENTS,
+            "requested_days": HISTORICAL_BACKFILL_SEGMENT_DAYS,
+            "end_days_ago": result["end_days_ago"],
+            "stored_by_interval": result.get("stored_by_interval", {}),
+            "oldest": result.get("oldest"), "newest": result.get("newest"),
+        }
+        queue_finished = False
+    else:
+        raise RuntimeError("Historical backfill returned an unknown status.")
+    STATUS["historical_backfill_last_run"] = _now()
+    STATUS["historical_backfill_agent"] = "completed" if queue_finished else "active"
+    _clear_agent_error("historical_backfill_agent")
+    return {**summary, "research_only": True, "live_trading": False, "orders_created": False}
+
+
+async def _run_loop(name: str, cycle, interval: int, initial_delay: int = 0) -> None:
+    if initial_delay > 0:
+        await asyncio.sleep(initial_delay)
     while True:
         try:
             STATUS[name] = "running"
@@ -1856,6 +1923,7 @@ def start_watchers() -> list[asyncio.Task]:
         asyncio.create_task(_run_loop("execution_book_agent", execution_book_collection_cycle, EXECUTION_BOOK_INTERVAL)),
         asyncio.create_task(_run_loop("autonomous_research_agent", autonomous_research_cycle, AUTONOMOUS_RESEARCH_INTERVAL)),
         asyncio.create_task(_run_loop("paper_decision_agent", paper_decision_cycle, PAPER_DECISION_INTERVAL)),
+        asyncio.create_task(_run_loop("historical_backfill_agent", historical_backfill_cycle, HISTORICAL_BACKFILL_INTERVAL, HISTORICAL_BACKFILL_INITIAL_DELAY)),
     ])
     return TASKS
 
@@ -1869,6 +1937,10 @@ async def stop_watchers() -> None:
     STATUS["enabled"] = False
     STATUS["market_agent"] = "stopped"
     STATUS["trader_agent"] = "stopped"
+    STATUS["execution_book_agent"] = "stopped"
+    STATUS["autonomous_research_agent"] = "stopped"
+    STATUS["paper_decision_agent"] = "stopped"
+    STATUS["historical_backfill_agent"] = "stopped"
 
 
 def watcher_status() -> dict:
@@ -1879,6 +1951,7 @@ def watcher_status() -> dict:
         "execution_book_interval_seconds": EXECUTION_BOOK_INTERVAL,
         "autonomous_research_interval_seconds": AUTONOMOUS_RESEARCH_INTERVAL,
         "paper_decision_interval_seconds": PAPER_DECISION_INTERVAL,
+        "historical_backfill_interval_seconds": HISTORICAL_BACKFILL_INTERVAL,
         "rss_sources": len(RSS_URLS),
         "watched_traders": WATCHED_TRADERS,
         "market_symbols": list(SYMBOLS),
@@ -1888,6 +1961,7 @@ def watcher_status() -> dict:
             "trader_agent": "Public whale-activity reports and named-trader disclosures via RSS",
             "autonomous_research_agent": "Regime-aware walk-forward and untouched holdout research; no order execution",
             "paper_decision_agent": "Risk-gated multi-agent AI scan; produces owner-approved paper proposals only",
+            "historical_backfill_agent": "Incremental Coinbase BTC/ETH 1h/1d history ingestion; one 90-day segment per cycle; research only",
         },
         "persistence": "Neon PostgreSQL via HAMRAH API",
         "live_trading": False,

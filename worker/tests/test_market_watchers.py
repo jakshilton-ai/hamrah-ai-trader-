@@ -1436,6 +1436,100 @@ class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
                         await mw.autonomous_research_cycle()
 
 
+
+class HistoricalBackfillWatcherTests(unittest.IsolatedAsyncioTestCase):
+    class FakeResponse:
+        def __init__(self, payload, status_code=200):
+            self.payload = payload
+            self.status_code = status_code
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                request = mw.httpx.Request("POST", "https://api.example.test/api/research/history/backfill/next")
+                response = mw.httpx.Response(self.status_code, request=request, text="provider unavailable")
+                raise mw.httpx.HTTPStatusError("HTTP error", request=request, response=response)
+        def json(self):
+            return self.payload
+
+    class FakeClient:
+        def __init__(self, response):
+            self.response = response
+            self.calls = []
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, headers):
+            self.calls.append((url, headers))
+            return self.response
+
+    async def _run(self, payload, status_code=200):
+        fake = self.FakeClient(self.FakeResponse(payload, status_code))
+        with patch.object(mw, "TOKEN", "worker-backfill-test-token"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=fake):
+            result = await mw.historical_backfill_cycle()
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(fake.calls[0][0], "https://api.example.test/api/research/history/backfill/next")
+        self.assertEqual(fake.calls[0][1], {"X-Research-Token": "worker-backfill-test-token"})
+        return result
+
+    async def test_cycle_processes_one_fixed_scope_segment_and_is_research_only(self):
+        result = await self._run({
+            "status": "pending", "symbol": "BTCUSD", "interval": "1h",
+            "segment_index": 2, "segments_completed": 3, "segments_total": 20,
+            "requested_days": 90, "end_days_ago": 180,
+            "stored_by_interval": {"1h": 2160},
+            "oldest": "2026-06-29T00:00:00+00:00", "newest": "2026-09-26T23:00:00+00:00",
+            "research_only": True, "live_trading": False,
+        })
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(result["segment_index"], 2)
+        self.assertTrue(result["research_only"])
+        self.assertFalse(result["live_trading"])
+        self.assertFalse(result["orders_created"])
+        self.assertEqual(mw.STATUS["historical_backfill_agent"], "active")
+
+    async def test_last_segment_of_one_pair_can_complete_while_other_pairs_remain(self):
+        result = await self._run({
+            "status": "completed", "symbol": "BTCUSD", "interval": "1d",
+            "segment_index": 19, "segments_completed": 20, "segments_total": 20,
+            "requested_days": 90, "end_days_ago": 1710,
+            "stored_by_interval": {"1d": 90},
+            "oldest": "2022-01-01T00:00:00+00:00", "newest": "2022-03-31T00:00:00+00:00",
+            "research_only": True, "live_trading": False,
+        })
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["symbol"], "BTCUSD")
+        self.assertEqual(result["segment_index"], 19)
+        self.assertEqual(mw.STATUS["historical_backfill_agent"], "active")
+
+    async def test_completed_queue_is_a_normal_terminal_result(self):
+        result = await self._run({"status": "completed", "research_only": True, "live_trading": False})
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["segments_remaining"], 0)
+        self.assertEqual(mw.STATUS["historical_backfill_agent"], "completed")
+
+    async def test_rejects_unsafe_policy_and_out_of_scope_response(self):
+        with self.assertRaisesRegex(RuntimeError, "research-only policy"):
+            await self._run({"status": "completed", "research_only": True, "live_trading": True})
+        with self.assertRaisesRegex(RuntimeError, "outside the fixed allowlist"):
+            await self._run({
+                "status": "pending", "symbol": "SOLUSD", "interval": "1h",
+                "segment_index": 0, "segments_completed": 1, "segments_total": 20,
+                "requested_days": 90, "end_days_ago": 0,
+                "research_only": True, "live_trading": False,
+            })
+
+    async def test_http_error_is_propagated_for_retry_by_agent_loop(self):
+        fake = self.FakeClient(self.FakeResponse({}, status_code=503))
+        with patch.object(mw, "TOKEN", "worker-backfill-test-token"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=fake):
+            with self.assertRaises(mw.httpx.HTTPStatusError):
+                await mw.historical_backfill_cycle()
+        self.assertEqual(len(fake.calls), 1)
+
+
 class PaperDecisionWatcherTests(unittest.IsolatedAsyncioTestCase):
     async def test_cycle_persists_owner_approval_proposal_without_opening_trade(self):
         class FakeResponse:

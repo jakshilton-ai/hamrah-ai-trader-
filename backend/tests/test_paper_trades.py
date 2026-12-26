@@ -585,6 +585,207 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 401)
 
 
+    async def test_backfill_requires_worker_token_and_rejects_owner_token(self):
+        missing = await self.client.post(
+            "/api/research/history/backfill/next"
+        )
+        self.assertEqual(missing.status_code, 401)
+
+        owner = await self.client.post(
+            "/api/research/history/backfill/next",
+            headers={"X-Hamrah-Token": "owner-boundary-test-token"},
+        )
+        self.assertEqual(owner.status_code, 401)
+
+        wrong = await self.client.post(
+            "/api/research/history/backfill/next",
+            headers={"X-Research-Token": "wrong-worker-token"},
+        )
+        self.assertEqual(wrong.status_code, 401)
+
+    async def test_backfill_short_history_does_not_advance_progress(self):
+        with patch.object(
+            api, "fetch_coinbase_history", new=AsyncMock(return_value=[])
+        ) as fetch:
+            response = await self.client.post(
+                "/api/research/history/backfill/next",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+            )
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(fetch.await_count, 1)
+        args = fetch.await_args.args
+        kwargs = fetch.await_args.kwargs
+        self.assertIn(args[0], ("BTCUSD", "ETHUSD"))
+        self.assertIn(args[1], ("1h", "1d"))
+        self.assertEqual(args[2], 90)
+        self.assertEqual(kwargs["end_days_ago"], 0)
+
+        with api.db() as con:
+            rows = con.execute(
+                """SELECT next_segment_index, status
+                   FROM research_history_backfill_progress
+                   WHERE status='error'"""
+            ).fetchall()
+            candle_count = con.execute(
+                "SELECT COUNT(*) AS count FROM historical_market_candles"
+            ).fetchone()["count"]
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["next_segment_index"], 0)
+        self.assertEqual(rows[0]["status"], "error")
+        self.assertEqual(candle_count, 0)
+
+    async def test_backfill_unexpected_provider_error_does_not_advance_progress(self):
+        with patch.object(
+            api, "fetch_coinbase_history",
+            new=AsyncMock(side_effect=RuntimeError("unexpected provider failure")),
+        ):
+            response = await self.client.post(
+                "/api/research/history/backfill/next",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+            )
+
+        self.assertEqual(response.status_code, 500)
+
+        with api.db() as con:
+            rows = con.execute(
+                """SELECT next_segment_index, status, last_error
+                   FROM research_history_backfill_progress
+                   WHERE status='error'"""
+            ).fetchall()
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["next_segment_index"], 0)
+        self.assertEqual(rows[0]["status"], "error")
+        self.assertIn("unexpected provider failure", rows[0]["last_error"])
+
+    async def test_backfill_success_stores_one_segment_and_advances_once(self):
+        from datetime import datetime, timedelta, timezone
+        interval_seconds = {"1h": 3600, "1d": 86400}
+        now = datetime.now(timezone.utc)
+
+        async def fake_fetch(symbol, interval, days, end_days_ago=0):
+            step = interval_seconds[interval]
+            candles = []
+            for index in range(90):
+                timestamp = now - timedelta(seconds=step * (90 - index))
+                candles.append({
+                    "timestamp": timestamp.isoformat(),
+                    "open": 100.0,
+                    "high": 101.0,
+                    "low": 99.0,
+                    "close": 100.5,
+                    "volume": 10.0,
+                })
+            return candles
+
+        with patch.object(
+            api, "fetch_coinbase_history", new=AsyncMock(side_effect=fake_fetch)
+        ) as fetch:
+            response = await self.client.post(
+                "/api/research/history/backfill/next",
+                headers={"X-Research-Token": "worker-boundary-test-token"},
+                json={"symbol": "XRPUSD", "interval": "4h", "days": 730},
+            )
+
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()
+        self.assertIn(result["symbol"], ("BTCUSD", "ETHUSD"))
+        self.assertIn(result["interval"], ("1h", "1d"))
+        self.assertEqual(result["segment_index"], 0)
+        self.assertEqual(result["segments_completed"], 1)
+        self.assertEqual(result["requested_days"], 90)
+        self.assertEqual(result["end_days_ago"], 0)
+        self.assertTrue(result["research_only"])
+        self.assertFalse(result["live_trading"])
+        self.assertEqual(fetch.await_count, 1)
+
+        with api.db() as con:
+            progress = con.execute(
+                """SELECT next_segment_index, status
+                   FROM research_history_backfill_progress
+                   WHERE symbol=? AND interval=?""",
+                (result["symbol"], result["interval"]),
+            ).fetchone()
+            stored = con.execute(
+                """SELECT COUNT(*) AS count FROM historical_market_candles
+                   WHERE symbol=? AND interval=?""",
+                (result["symbol"], result["interval"]),
+            ).fetchone()["count"]
+
+        self.assertEqual(progress["next_segment_index"], 1)
+        self.assertEqual(progress["status"], "pending")
+        self.assertEqual(stored, 90)
+
+
+
+    async def test_backfill_insert_failure_rolls_back_progress_atomically(self):
+        from datetime import datetime, timedelta, timezone
+
+        interval_seconds = {"1h": 3600, "1d": 86400}
+        now = datetime.now(timezone.utc)
+
+        async def fake_fetch(symbol, interval, days, end_days_ago=0):
+            step = interval_seconds[interval]
+            return [
+                {
+                    "timestamp": (
+                        now - timedelta(seconds=step * (90 - index))
+                    ).isoformat(),
+                    "open": 100.0,
+                    "high": 101.0,
+                    "low": 99.0,
+                    "close": 100.5,
+                    "volume": 10.0,
+                }
+                for index in range(90)
+            ]
+
+        with api.db() as con:
+            con.execute("""
+                CREATE TRIGGER fail_backfill_insert
+                BEFORE INSERT ON historical_market_candles
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced backfill insert failure');
+                END
+            """)
+
+        with patch.object(
+            api, "fetch_coinbase_history",
+            new=AsyncMock(side_effect=fake_fetch),
+        ) as fetch:
+            with self.assertRaises(sqlite3.IntegrityError):
+                await self.client.post(
+                    "/api/research/history/backfill/next",
+                    headers={
+                        "X-Research-Token": "worker-boundary-test-token"
+                    },
+                )
+
+        self.assertEqual(fetch.await_count, 1)
+        symbol, interval = fetch.await_args.args[:2]
+
+        with api.db() as con:
+            progress = con.execute(
+                """SELECT next_segment_index, status
+                   FROM research_history_backfill_progress
+                   WHERE symbol=? AND interval=?""",
+                (symbol, interval),
+            ).fetchone()
+            stored = con.execute(
+                """SELECT COUNT(*) AS count
+                   FROM historical_market_candles
+                   WHERE symbol=? AND interval=?""",
+                (symbol, interval),
+            ).fetchone()["count"]
+
+        self.assertIsNotNone(progress)
+        self.assertEqual(progress["next_segment_index"], 0)
+        self.assertEqual(progress["status"], "pending")
+        self.assertEqual(stored, 0)
+
+
 class OwnerSessionLifecycleTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory()

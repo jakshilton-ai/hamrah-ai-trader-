@@ -104,6 +104,7 @@ async def owner_only_api(request, call_next):
         ("/api/strategy/analyze", "POST"),
         ("/api/strategy/scan", "POST"),
         ("/api/paper/auto-cycle", "POST"),
+        ("/api/research/history/backfill/next", "POST"),
     }
     worker_token = os.getenv("AI_WORKER_TOKEN", "").strip()
     research_token = (request.headers.get("X-Research-Token") or "").strip()
@@ -275,6 +276,14 @@ def init_db() -> None:
             snapshot_json TEXT NOT NULL, created_at TEXT NOT NULL
         )""")
         con.execute("CREATE INDEX IF NOT EXISTS historical_candles_lookup ON historical_market_candles (symbol, interval, candle_time)")
+        con.execute("""CREATE TABLE IF NOT EXISTS research_history_backfill_progress (
+            symbol TEXT NOT NULL, interval TEXT NOT NULL,
+            next_segment_index INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            last_segment_oldest TEXT, last_segment_newest TEXT,
+            last_error TEXT, updated_at TEXT NOT NULL,
+            PRIMARY KEY (symbol, interval)
+        )""")
         additions = (("take_profit", "DOUBLE PRECISION" if USE_POSTGRES else "REAL"),
                      ("auto_manage", "INTEGER NOT NULL DEFAULT 1"), ("exit_reason", "TEXT"),
                      ("strategy", "TEXT"), ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"))
@@ -1490,6 +1499,203 @@ async def sync_research_history(
         "oldest": candles[0]["timestamp"], "newest": candles[-1]["timestamp"],
         "source": source, "quality": quality, "live_trading": False,
         "notice": "Historical candles are stored for research only; no orders are created."
+    }
+
+
+@app.post("/api/research/history/backfill/next")
+async def backfill_next_research_history(
+    x_research_token: str | None = Header(default=None)
+):
+    """Worker-only, one-segment-at-a-time historical research backfill."""
+    authorize_research_worker(x_research_token)
+
+    symbols = ("BTCUSD", "ETHUSD")
+    intervals = ("1h", "1d")
+    segment_days = 90
+    segment_count = 20
+    source = "Coinbase Exchange public historical candles"
+    stamp = now_iso()
+
+    # Seed only the four explicitly approved queues.
+    with db() as con:
+        for symbol in symbols:
+            for interval_name in intervals:
+                con.execute(
+                    """INSERT INTO research_history_backfill_progress
+                       (symbol, interval, next_segment_index, status, updated_at)
+                       VALUES (?, ?, 0, 'pending', ?)
+                       ON CONFLICT (symbol, interval) DO NOTHING""",
+                    (symbol, interval_name, stamp),
+                )
+        progress = con.execute(
+            """SELECT symbol, interval, next_segment_index, status
+               FROM research_history_backfill_progress
+               WHERE status IN ('pending', 'error')
+                 AND symbol IN (?, ?)
+                 AND interval IN (?, ?)
+               ORDER BY updated_at ASC, symbol ASC, interval ASC
+               LIMIT 1""",
+            (*symbols, *intervals),
+        ).fetchone()
+
+    if progress is None:
+        return {
+            "status": "completed",
+            "message": "No pending historical backfill segments remain.",
+            "live_trading": False,
+            "research_only": True,
+        }
+
+    symbol = progress["symbol"]
+    interval_name = progress["interval"]
+    segment_index = int(progress["next_segment_index"])
+
+    # Fail closed if persisted progress is outside the fixed queue definition.
+    if (
+        symbol not in symbols
+        or interval_name not in intervals
+        or not 0 <= segment_index < segment_count
+    ):
+        raise HTTPException(500, "Invalid historical backfill queue state.")
+
+    end_days_ago = segment_index * segment_days
+
+    def mark_segment_error(message: str) -> None:
+        with db() as con:
+            con.execute(
+                """UPDATE research_history_backfill_progress
+                   SET status='error', last_error=?, updated_at=?
+                   WHERE symbol=? AND interval=? AND next_segment_index=?
+                     AND status IN ('pending', 'error')""",
+                (message[:500], now_iso(), symbol, interval_name, segment_index),
+            )
+
+    try:
+        candles = await fetch_coinbase_history(
+            symbol, interval_name, segment_days,
+            end_days_ago=end_days_ago,
+        )
+    except (ValueError, httpx.HTTPError) as exc:
+        mark_segment_error(f"Coinbase provider error: {str(exc)[:400]}")
+        raise HTTPException(
+            502, f"Historical data provider failed: {str(exc)[:240]}"
+        ) from exc
+    except Exception as exc:
+        mark_segment_error(
+            f"Unexpected historical backfill error: {type(exc).__name__}: {str(exc)[:350]}"
+        )
+        raise HTTPException(
+            500,
+            "Historical backfill failed unexpectedly; progress was not advanced.",
+        ) from exc
+
+    # Empty or short provider responses are NOT treated as proof of exhaustion.
+    if len(candles) < 60:
+        message = f"Insufficient candles for segment: received {len(candles)}; minimum is 60."
+        mark_segment_error(message)
+        raise HTTPException(422, {
+            "message": "Historical segment is incomplete; progress was not advanced.",
+            "count": len(candles),
+        })
+
+    from market_quality import assess_candle_quality
+
+    interval_seconds = {"1h": 3600, "1d": 86400}[interval_name]
+    segment_validation_time = (
+        datetime.fromisoformat(candles[-1]["timestamp"])
+        + timedelta(seconds=interval_seconds)
+    )
+    quality = assess_candle_quality(
+        candles, interval_name, now=segment_validation_time
+    )
+    if not quality["valid"]:
+        mark_segment_error("Historical segment failed candle quality validation.")
+        raise HTTPException(422, {
+            "message": "Historical segment failed the quality gate; progress was not advanced.",
+            "count": len(candles),
+            "quality": quality,
+        })
+
+    rows_by_interval = {interval_name: candles}
+    if interval_name == "1h":
+        four_hour = aggregate_hourly_to_four_hour(candles)
+        if len(four_hour) >= 60:
+            four_hour_validation_time = (
+                datetime.fromisoformat(four_hour[-1]["timestamp"])
+                + timedelta(hours=4)
+            )
+            quality4 = assess_candle_quality(
+                four_hour, "4h", now=four_hour_validation_time
+            )
+            if quality4["valid"]:
+                rows_by_interval["4h"] = four_hour
+
+    updated_at = now_iso()
+    values = []
+    for interval_key, rows in rows_by_interval.items():
+        values.extend(
+            (
+                symbol, interval_key, candle["timestamp"],
+                candle["open"], candle["high"], candle["low"],
+                candle["close"], candle.get("volume", 0.0),
+                source, updated_at,
+            )
+            for candle in rows
+        )
+
+    next_index = segment_index + 1
+    next_status = "completed" if next_index >= segment_count else "pending"
+
+    # Compare-and-swap plus candle writes share one transaction.
+    # Concurrent requests may fetch the same segment, but only one can commit it.
+    with db() as con:
+        claimed = con.execute(
+            """UPDATE research_history_backfill_progress
+               SET next_segment_index=?, status=?,
+                   last_segment_oldest=?, last_segment_newest=?,
+                   last_error=NULL, updated_at=?
+               WHERE symbol=? AND interval=? AND next_segment_index=?
+                 AND status IN ('pending', 'error')""",
+            (
+                next_index, next_status,
+                candles[0]["timestamp"], candles[-1]["timestamp"],
+                updated_at, symbol, interval_name, segment_index,
+            ),
+        )
+        if claimed.rowcount != 1:
+            raise HTTPException(
+                409, "This backfill segment was already claimed or changed."
+            )
+
+        con.executemany(
+            """INSERT INTO historical_market_candles
+               (symbol,interval,candle_time,open,high,low,close,volume,source,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT (symbol,interval,candle_time) DO UPDATE SET
+                 open=excluded.open, high=excluded.high, low=excluded.low,
+                 close=excluded.close, volume=excluded.volume,
+                 source=excluded.source, updated_at=excluded.updated_at""",
+            values,
+        )
+
+    return {
+        "status": next_status,
+        "symbol": symbol,
+        "interval": interval_name,
+        "segment_index": segment_index,
+        "segments_completed": next_index,
+        "segments_total": segment_count,
+        "requested_days": segment_days,
+        "end_days_ago": end_days_ago,
+        "stored_by_interval": {
+            name: len(rows) for name, rows in rows_by_interval.items()
+        },
+        "oldest": candles[0]["timestamp"],
+        "newest": candles[-1]["timestamp"],
+        "quality": quality,
+        "research_only": True,
+        "live_trading": False,
+        "notice": "Historical candles are stored for research only; no orders are created.",
     }
 
 
