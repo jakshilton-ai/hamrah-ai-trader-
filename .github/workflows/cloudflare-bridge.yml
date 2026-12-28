@@ -41,6 +41,43 @@ jobs:
           node-version: "22"
       - name: Install pinned Wrangler
         run: npm install --ignore-scripts
+      - name: Audit Cloudflare bridge dependencies
+        shell: bash
+        run: |
+          AUDIT_EXIT=0
+          npm audit --json > npm-audit-report.json || AUDIT_EXIT=$?
+          echo "npm audit exit code: ${AUDIT_EXIT}"
+          node -e '
+            const fs = require("fs");
+            const report = JSON.parse(fs.readFileSync("npm-audit-report.json", "utf8"));
+            const meta = report.metadata?.vulnerabilities || {};
+            console.log("Vulnerability totals:", JSON.stringify(meta));
+            for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+              console.log(JSON.stringify({
+                package: name,
+                severity: item.severity,
+                range: item.range,
+                direct: item.isDirect,
+                nodes: item.nodes,
+                fixAvailable: item.fixAvailable,
+                advisories: (item.via || []).filter(v => typeof v === "object").map(v => ({
+                  title: v.title,
+                  url: v.url,
+                  range: v.range
+                }))
+              }));
+            }
+          '
+      - name: Upload dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloudflare-bridge-dependency-audit
+          path: |
+            cloudflare-bridge/package-lock.json
+            cloudflare-bridge/npm-audit-report.json
+          if-no-files-found: warn
+          retention-days: 14
       - name: Validate Python relay syntax
         run: python -m py_compile ../worker/cloudflare_relay.py
       - name: Validate Worker bundle
