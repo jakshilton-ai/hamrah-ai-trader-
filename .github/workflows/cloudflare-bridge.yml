@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: hamrah-cloudflare-bridge-production
@@ -24,6 +24,8 @@ concurrency:
 
 jobs:
   validate:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -83,7 +85,6 @@ jobs:
         working-directory: .
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
           PR_BRANCH: ${{ github.head_ref }}
         run: |
           git config user.name "github-actions[bot]"
@@ -101,6 +102,8 @@ jobs:
         run: npx wrangler deploy --dry-run
 
   deploy:
+    permissions:
+      contents: read
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
     needs: validate
     runs-on: ubuntu-latest
