@@ -26,12 +26,12 @@ class HeartbeatLoopTests(unittest.IsolatedAsyncioTestCase):
         ack = asyncio.Event()
         ws = AsyncMock()
 
+        async def raise_timeout(awaitable, timeout):
+            awaitable.close()
+            raise asyncio.TimeoutError
+
         with patch.object(relay.asyncio, "sleep", new=AsyncMock()):
-            with patch.object(
-                relay.asyncio,
-                "wait_for",
-                new=AsyncMock(side_effect=asyncio.TimeoutError),
-            ):
+            with patch.object(relay.asyncio, "wait_for", new=raise_timeout):
                 with self.assertRaises(asyncio.TimeoutError):
                     await relay.heartbeat_loop(ws, asyncio.Lock(), ack)
 
