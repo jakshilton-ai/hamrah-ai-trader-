@@ -404,7 +404,8 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
         from datetime import datetime, timedelta, timezone
 
         now = datetime.now(timezone.utc)
-        start = now - timedelta(days=40)
+        aligned_now = datetime.fromtimestamp(int(now.timestamp() // 3600) * 3600, tz=timezone.utc)
+        start = aligned_now - timedelta(days=40)
         rows = []
         for i in range(300):
             stamp = (start + timedelta(hours=i)).isoformat()
@@ -467,7 +468,8 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         self._insert_autonomous_research_candles()
         now = datetime.now(timezone.utc)
-        start = now - timedelta(hours=300)
+        aligned_now = datetime.fromtimestamp(int(now.timestamp() // 3600) * 3600, tz=timezone.utc)
+        start = aligned_now - timedelta(hours=300)
         fresh = []
         for i in range(300):
             opening = 100.0 + i * 0.1
@@ -667,9 +669,10 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_fetch(symbol, interval, days, end_days_ago=0):
             step = interval_seconds[interval]
+            aligned_now = datetime.fromtimestamp(int(now.timestamp() // step) * step, tz=timezone.utc)
             candles = []
             for index in range(90):
-                timestamp = now - timedelta(seconds=step * (90 - index))
+                timestamp = aligned_now - timedelta(seconds=step * (90 - index))
                 candles.append({
                     "timestamp": timestamp.isoformat(),
                     "open": 100.0,
@@ -728,10 +731,11 @@ class ResearchEndpointAuthBoundaryTests(unittest.IsolatedAsyncioTestCase):
 
         async def fake_fetch(symbol, interval, days, end_days_ago=0):
             step = interval_seconds[interval]
+            aligned_now = datetime.fromtimestamp(int(now.timestamp() // step) * step, tz=timezone.utc)
             return [
                 {
                     "timestamp": (
-                        now - timedelta(seconds=step * (90 - index))
+                        aligned_now - timedelta(seconds=step * (90 - index))
                     ).isoformat(),
                     "open": 100.0,
                     "high": 101.0,
