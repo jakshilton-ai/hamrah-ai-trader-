@@ -125,12 +125,9 @@ class MarketQualityTests(unittest.TestCase):
         self.assertEqual(result, datetime.fromisoformat(rows[2]["timestamp"]) + timedelta(hours=1))
 
     def test_historical_validation_time_does_not_mask_small_future_skew(self):
-        fixed_now = datetime(2026, 1, 1, tzinfo=timezone.utc)
-        rows = self.candles(2)
-        rows.append({
-            "timestamp": (fixed_now + timedelta(seconds=30)).isoformat(),
-            "open": 100, "high": 101, "low": 99, "close": 100, "volume": 1,
-        })
+        fixed_now = datetime(2026, 1, 1, 0, 59, 30, tzinfo=timezone.utc)
+        rows = self.candles(1)
+        rows[0]["timestamp"] = (fixed_now + timedelta(seconds=30)).isoformat()
         self.assertEqual(historical_validation_time(rows, "1h", now=fixed_now), fixed_now)
 
     def test_historical_validation_time_uses_wall_clock_for_future_data(self):
