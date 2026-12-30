@@ -38,8 +38,9 @@ class MarketQualityTests(unittest.TestCase):
         rows[-1]["timestamp"]=(datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(hours=2)).isoformat()
         now=datetime.fromisoformat(rows[-1]["timestamp"])+timedelta(minutes=5)
         result=assess_candle_quality(rows,"1h",now=now)
-        self.assertTrue(result["valid"])
+        self.assertFalse(result["valid"])
         self.assertGreater(result["gap_count"],0)
+        self.assertTrue(any("missing candle interval" in issue for issue in result["issues"]))
         self.assertLess(result["score"],100)
         self.assertTrue(result["warnings"])
 
@@ -49,7 +50,35 @@ class MarketQualityTests(unittest.TestCase):
         now=datetime.fromisoformat(rows[-2]["timestamp"])+timedelta(minutes=5)
         result=assess_candle_quality(rows,"1h",now=now)
         self.assertFalse(result["valid"])
-        self.assertIn("timestamps are not strictly increasing",result["issues"])
+        self.assertTrue(any("duplicate candle timestamp" in issue for issue in result["issues"]))
+
+    def test_out_of_order_rows_are_blocked_and_coverage_is_bounded(self):
+        rows = self.candles(4)
+        rows = [rows[0], rows[3], rows[1], rows[2]]
+        now = datetime.fromisoformat(rows[1]["timestamp"]) + timedelta(minutes=10)
+        result = assess_candle_quality(rows, "1h", now=now, min_candles=1)
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["coverage_pct"], 100.0)
+        self.assertEqual(result["missing_intervals"], 0)
+        self.assertEqual(result["out_of_order_timestamps"], 1)
+
+    def test_freshness_uses_latest_timestamp_not_last_input_row(self):
+        rows = self.candles(4)
+        rows = [rows[3], rows[2]]
+        now = datetime.fromisoformat(rows[0]["timestamp"]) + timedelta(minutes=10)
+        result = assess_candle_quality(rows, "1h", now=now, min_candles=1)
+        self.assertFalse(result["valid"])
+        self.assertEqual(result["latest_closed_at"],
+                         (datetime.fromisoformat(rows[0]["timestamp"]) + timedelta(hours=1)).isoformat())
+        self.assertEqual(result["out_of_order_timestamps"], 1)
+
+    def test_boolean_volume_is_rejected(self):
+        rows = self.candles()
+        rows[0]["volume"] = True
+        now = datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(minutes=10)
+        result = assess_candle_quality(rows, "1h", now=now)
+        self.assertFalse(result["valid"])
+        self.assertTrue(any("volume must be numeric" in issue for issue in result["issues"]))
 
     def test_unsupported_interval_fails(self):
         result=assess_candle_quality(self.candles(),"3h")
