@@ -80,6 +80,22 @@ class MarketQualityTests(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertTrue(any("volume must be numeric" in issue for issue in result["issues"]))
 
+    def test_boolean_ohlc_is_rejected(self):
+        rows = self.candles()
+        rows[0]["open"] = True
+        now = datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(minutes=10)
+        result = assess_candle_quality(rows, "1h", now=now)
+        self.assertFalse(result["valid"])
+        self.assertTrue(any("OHLC values must be numeric" in issue for issue in result["issues"]))
+
+    def test_fractional_second_timestamp_is_rejected(self):
+        rows = self.candles()
+        rows[0]["timestamp"] = rows[0]["timestamp"].replace("+00:00", ".500000+00:00")
+        now = datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(minutes=10)
+        result = assess_candle_quality(rows, "1h", now=now)
+        self.assertFalse(result["valid"])
+        self.assertTrue(any("timestamp is not aligned" in issue for issue in result["issues"]))
+
     def test_unsupported_interval_fails(self):
         result=assess_candle_quality(self.candles(),"3h")
         self.assertFalse(result["valid"])
