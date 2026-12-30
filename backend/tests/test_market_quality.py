@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from market_quality import assess_candle_quality, filter_closed_candles
+from market_quality import assess_candle_quality, filter_closed_candles, historical_validation_time
 
 class MarketQualityTests(unittest.TestCase):
     def candles(self, count=80):
@@ -109,6 +109,29 @@ class MarketQualityTests(unittest.TestCase):
     def test_strict_requires_boolean_value(self):
         with self.assertRaisesRegex(ValueError, "strict must be a boolean"):
             assess_candle_quality(self.candles(), "1h", strict="false")
+
+    def test_historical_validation_time_uses_latest_parseable_timestamp(self):
+        rows = self.candles(4)
+        rows = [rows[3], rows[1], rows[2]]
+        fixed_now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        result = historical_validation_time(rows, "1h", now=fixed_now)
+        self.assertEqual(result, datetime.fromisoformat(rows[3]["timestamp"]) + timedelta(hours=1))
+
+    def test_historical_validation_time_does_not_crash_on_malformed_rows(self):
+        rows = self.candles(3)
+        rows.append({"timestamp": "not-a-timestamp"})
+        fixed_now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        result = historical_validation_time(rows, "1h", now=fixed_now)
+        self.assertEqual(result, datetime.fromisoformat(rows[2]["timestamp"]) + timedelta(hours=1))
+
+    def test_historical_validation_time_uses_wall_clock_for_future_data(self):
+        fixed_now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        rows = self.candles(2)
+        rows.append({
+            "timestamp": (fixed_now + timedelta(hours=2)).isoformat(),
+            "open": 100, "high": 101, "low": 99, "close": 100, "volume": 1,
+        })
+        self.assertEqual(historical_validation_time(rows, "1h", now=fixed_now), fixed_now)
 
     def test_unsupported_interval_fails(self):
         result=assess_candle_quality(self.candles(),"3h")
