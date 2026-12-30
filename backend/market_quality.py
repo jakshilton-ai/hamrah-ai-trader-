@@ -40,6 +40,36 @@ def filter_closed_candles(candles, interval, *, now=None):
     return closed
 
 
+def historical_validation_time(candles, interval, *, now=None):
+    """Choose a freshness reference for historical segments without trusting row order.
+
+    Older backfill is evaluated relative to its newest parseable candle, while
+    genuinely future-dated data is evaluated against wall-clock time. Malformed
+    rows are left for assess_candle_quality to reject.
+    """
+    seconds = INTERVAL_SECONDS.get(interval)
+    reference = now or datetime.now(timezone.utc)
+    if reference.tzinfo is None:
+        reference = reference.replace(tzinfo=timezone.utc)
+    reference = reference.astimezone(timezone.utc)
+    if seconds is None:
+        return reference
+
+    stamps = []
+    for candle in candles:
+        try:
+            stamps.append(_parse_timestamp(candle.get("timestamp")))
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            continue
+    if not stamps:
+        return reference
+
+    latest = max(stamps)
+    if latest > reference + timedelta(seconds=60):
+        return reference
+    return latest + timedelta(seconds=seconds)
+
+
 def assess_candle_quality(candles, interval, *, now=None, min_candles=60,
                           max_missing_intervals=0, strict=True):
     """Assess OHLCV integrity without sorting, repairing, or silently dropping rows.
