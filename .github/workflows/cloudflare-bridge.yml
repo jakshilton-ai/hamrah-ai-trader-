@@ -24,8 +24,6 @@ concurrency:
 
 jobs:
   validate:
-    permissions:
-      contents: write
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -33,8 +31,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref }}
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -44,17 +40,33 @@ jobs:
         with:
           node-version: "22"
       - name: Install pinned Wrangler
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts
       - name: Audit Cloudflare bridge dependencies
         shell: bash
         run: |
           AUDIT_EXIT=0
           npm audit --json > npm-audit-report.json || AUDIT_EXIT=$?
           echo "npm audit exit code: ${AUDIT_EXIT}"
-          node -e '
+          AUDIT_EXIT="$AUDIT_EXIT" node -e '
             const fs = require("fs");
             const report = JSON.parse(fs.readFileSync("npm-audit-report.json", "utf8"));
-            const meta = report.metadata?.vulnerabilities || {};
+            const meta = report.metadata?.vulnerabilities;
+            const auditExit = Number(process.env.AUDIT_EXIT);
+
+            if (report.error || !meta || typeof meta !== "object" ||
+                !report.vulnerabilities || typeof report.vulnerabilities !== "object") {
+              console.error("Invalid or incomplete npm audit report.");
+              process.exit(1);
+            }
+
+            const total = ["info", "low", "moderate", "high", "critical"]
+              .reduce((sum, level) => sum + (meta[level] || 0), 0);
+
+            if (auditExit !== 0 && total === 0) {
+              console.error("npm audit failed without a valid vulnerability result.");
+              process.exit(1);
+            }
+
             console.log("Vulnerability totals:", JSON.stringify(meta));
             for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
               console.log(JSON.stringify({
@@ -71,6 +83,10 @@ jobs:
                 }))
               }));
             }
+            if ((meta.high || 0) > 0 || (meta.critical || 0) > 0) {
+              console.error("Blocking high or critical vulnerabilities found.");
+              process.exit(1);
+            }
           '
       - name: Upload dependency audit evidence
         if: always()
@@ -82,22 +98,6 @@ jobs:
             cloudflare-bridge/npm-audit-report.json
           if-no-files-found: warn
           retention-days: 14
-      - name: Commit generated lockfile to same-repository PR branch
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-        working-directory: .
-        shell: bash
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add cloudflare-bridge/package-lock.json
-          if git diff --cached --quiet; then
-            echo "Lockfile is already current; no commit needed."
-          else
-            git commit -m "Add audited Cloudflare bridge dependency lockfile"
-            git push origin "HEAD:${PR_BRANCH}"
-          fi
       - name: Validate Python relay syntax
         run: python -m py_compile ../worker/cloudflare_relay.py
       - name: Validate Worker bundle
@@ -106,7 +106,7 @@ jobs:
   deploy:
     permissions:
       contents: read
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-latest
     defaults:
@@ -120,7 +120,7 @@ jobs:
         with:
           node-version: "22"
       - name: Install pinned Wrangler
-        run: npm install --ignore-scripts
+        run: npm ci --ignore-scripts
       - name: Deploy existing Worker
         run: npx wrangler deploy
         env:
