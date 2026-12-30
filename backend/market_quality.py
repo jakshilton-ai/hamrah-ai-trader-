@@ -76,7 +76,10 @@ def assess_candle_quality(candles, interval, *, now=None, min_candles=60,
             if not isinstance(candle, dict):
                 raise ValueError("candle must be an object")
             stamp = _parse_timestamp(candle.get("timestamp"))
-            o, h, l, c = [float(candle[key]) for key in ("open", "high", "low", "close")]
+            raw_ohlc = [candle[key] for key in ("open", "high", "low", "close")]
+            if any(isinstance(value, bool) for value in raw_ohlc):
+                raise ValueError("OHLC values must be numeric, not boolean")
+            o, h, l, c = [float(value) for value in raw_ohlc]
             raw_volume = candle.get("volume", 0)
             if isinstance(raw_volume, bool):
                 raise ValueError("volume must be numeric, not boolean")
@@ -92,7 +95,7 @@ def assess_candle_quality(candles, interval, *, now=None, min_candles=60,
             continue
 
         epoch = int(stamp.timestamp())
-        if epoch % seconds:
+        if stamp.microsecond or epoch % seconds:
             issues.append(f"candle {index}: timestamp is not aligned to interval")
         if stamp in seen:
             duplicate_count += 1
