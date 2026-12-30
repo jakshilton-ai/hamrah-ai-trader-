@@ -98,7 +98,7 @@ class MarketQualityTests(unittest.TestCase):
 
     def test_gap_allowance_is_explicit_and_bounded(self):
         rows = self.candles()
-        rows[-1]["timestamp"] = (datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(hours=2)).isoformat()
+        rows[-1]["timestamp"] = (datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(hours=1)).isoformat()
         now = datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(minutes=5)
         blocked = assess_candle_quality(rows, "1h", now=now)
         allowed = assess_candle_quality(rows, "1h", now=now, max_missing_intervals=1)
@@ -113,14 +113,14 @@ class MarketQualityTests(unittest.TestCase):
     def test_historical_validation_time_uses_latest_parseable_timestamp(self):
         rows = self.candles(4)
         rows = [rows[3], rows[1], rows[2]]
-        fixed_now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        fixed_now = datetime(2026, 1, 1, 4, tzinfo=timezone.utc)
         result = historical_validation_time(rows, "1h", now=fixed_now)
-        self.assertEqual(result, datetime.fromisoformat(rows[3]["timestamp"]) + timedelta(hours=1))
+        self.assertEqual(result, datetime.fromisoformat(rows[0]["timestamp"]) + timedelta(hours=1))
 
     def test_historical_validation_time_does_not_crash_on_malformed_rows(self):
         rows = self.candles(3)
         rows.append({"timestamp": "not-a-timestamp"})
-        fixed_now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        fixed_now = datetime(2026, 1, 1, 4, tzinfo=timezone.utc)
         result = historical_validation_time(rows, "1h", now=fixed_now)
         self.assertEqual(result, datetime.fromisoformat(rows[2]["timestamp"]) + timedelta(hours=1))
 
