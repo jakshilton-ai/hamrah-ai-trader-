@@ -96,6 +96,20 @@ class MarketQualityTests(unittest.TestCase):
         self.assertFalse(result["valid"])
         self.assertTrue(any("timestamp is not aligned" in issue for issue in result["issues"]))
 
+    def test_gap_allowance_is_explicit_and_bounded(self):
+        rows = self.candles()
+        rows[-1]["timestamp"] = (datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(hours=2)).isoformat()
+        now = datetime.fromisoformat(rows[-1]["timestamp"]) + timedelta(minutes=5)
+        blocked = assess_candle_quality(rows, "1h", now=now)
+        allowed = assess_candle_quality(rows, "1h", now=now, max_missing_intervals=1)
+        self.assertFalse(blocked["valid"])
+        self.assertTrue(allowed["valid"])
+        self.assertEqual(allowed["missing_intervals"], 1)
+
+    def test_strict_requires_boolean_value(self):
+        with self.assertRaisesRegex(ValueError, "strict must be a boolean"):
+            assess_candle_quality(self.candles(), "1h", strict="false")
+
     def test_unsupported_interval_fails(self):
         result=assess_candle_quality(self.candles(),"3h")
         self.assertFalse(result["valid"])
