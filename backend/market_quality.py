@@ -65,7 +65,7 @@ def historical_validation_time(candles, interval, *, now=None):
         return reference
 
     latest = max(stamps)
-    if latest > reference + timedelta(seconds=60):
+    if latest > reference:
         return reference
     return latest + timedelta(seconds=seconds)
 
