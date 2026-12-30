@@ -1,4 +1,4 @@
-﻿"""Two continuous research agents for HAMRAH.
+"""Two continuous research agents for HAMRAH.
 
 Agent 1 monitors multi-timeframe public OHLC candles, volatility, volume and trend.
 Agent 2 monitors publicly reported whale activity and disclosures/statements by known traders via RSS/news feeds.
@@ -26,6 +26,20 @@ OLLAMA_URL = os.getenv("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen2.5:3b")
 MARKET_INTERVAL = max(30, int(os.getenv("MARKET_WATCH_INTERVAL_SECONDS", "60")))
 TRADER_INTERVAL = max(120, int(os.getenv("TRADER_WATCH_INTERVAL_SECONDS", "300")))
+EXECUTION_BOOK_INTERVAL = max(120, int(os.getenv("EXECUTION_BOOK_WATCH_INTERVAL_SECONDS", "300")))
+AUTONOMOUS_RESEARCH_INTERVAL = max(300, int(os.getenv("AUTONOMOUS_RESEARCH_INTERVAL_SECONDS", "900")))
+AUTONOMOUS_RESEARCH_SYMBOLS = ("BTCUSD", "ETHUSD")
+AUTONOMOUS_RESEARCH_TIMEFRAMES = ("1h", "4h", "1d")
+PAPER_DECISION_INTERVAL = max(300, int(os.getenv("PAPER_DECISION_INTERVAL_SECONDS", "900")))
+HISTORICAL_BACKFILL_INTERVAL = max(900, int(os.getenv("HISTORICAL_BACKFILL_INTERVAL_SECONDS", "900")))
+HISTORICAL_BACKFILL_INITIAL_DELAY = 60
+HISTORICAL_BACKFILL_PAIRS = (("BTCUSD", "1h"), ("BTCUSD", "1d"), ("ETHUSD", "1h"), ("ETHUSD", "1d"))
+HISTORICAL_BACKFILL_SEGMENTS = 20
+HISTORICAL_BACKFILL_SEGMENT_DAYS = 90
+PAPER_DECISION_ACTIONS = {
+    "awaiting_owner_approval", "manage_existing", "cooldown",
+    "ai_selection_required", "wait",
+}
 DEFAULT_TRADERS = (
     "Michael Saylor,Arthur Hayes,Peter Brandt,Raoul Pal,"
     "Changpeng Zhao,CZ,Cathie Wood"
@@ -62,6 +76,22 @@ STATUS = {
     "last_error": None,
     "market_last_error": None,
     "trader_last_error": None,
+    "execution_book_agent": "stopped",
+    "execution_book_last_run": None,
+    "execution_book_last_result": None,
+    "execution_book_last_error": None,
+    "autonomous_research_agent": "stopped",
+    "autonomous_research_last_run": None,
+    "autonomous_research_last_result": None,
+    "autonomous_research_last_error": None,
+    "paper_decision_agent": "stopped",
+    "paper_decision_last_run": None,
+    "paper_decision_last_result": None,
+    "paper_decision_last_error": None,
+    "historical_backfill_agent": "stopped",
+    "historical_backfill_last_run": None,
+    "historical_backfill_last_result": None,
+    "historical_backfill_last_error": None,
     "ollama_model": OLLAMA_MODEL,
     "ollama_last_error": None,
     "ollama_last_duration_seconds": None,
@@ -94,6 +124,35 @@ def _now() -> str:
 
 def _fingerprint(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+AUTONOMOUS_RESEARCH_IDENTITY_VERSION = "v2"
+
+
+def _autonomous_research_evaluation_fingerprint(
+    *, symbol: str, interval: str, result: dict,
+    dataset_fingerprint: str, latest_candle_timestamp: str,
+    fee_bps: float = 10.0, slippage_bps: float = 5.0,
+    training_fraction: float = 0.70,
+) -> str:
+    """Identify one dataset evaluated under one explicit research policy/configuration."""
+    acceptance_policy = result.get("acceptance_policy")
+    engine = result.get("engine")
+    if not isinstance(acceptance_policy, dict) or not acceptance_policy:
+        raise RuntimeError("Autonomous research response is missing its acceptance policy.")
+    if not isinstance(engine, str) or not engine.strip():
+        raise RuntimeError("Autonomous research response is missing its research engine identity.")
+    policy_json = json.dumps(
+        acceptance_policy, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+    )
+    return _fingerprint(
+        "autonomous_research_evaluation",
+        AUTONOMOUS_RESEARCH_IDENTITY_VERSION,
+        symbol, interval, dataset_fingerprint, latest_candle_timestamp,
+        engine, policy_json,
+        f"fee_bps={fee_bps:.12g}",
+        f"slippage_bps={slippage_bps:.12g}",
+        f"training_fraction={training_fraction:.12g}",
+    )
 
 
 def candle_metrics(candles: list[dict], timeframe: str | None = None, symbol: str | None = None) -> dict:
@@ -826,7 +885,7 @@ async def _load_owner_context() -> str:
         return _OWNER_CONTEXT_CACHE
     try:
         async with httpx.AsyncClient(
-            timeout=httpx.Timeout(8.0, connect=3.0), trust_env=False
+            timeout=httpx.Timeout(12.0, connect=5.0), trust_env=True
         ) as client:
             response = await client.get(
                 f"{API_BASE}/api/research/owner-context",
@@ -936,6 +995,8 @@ def _agent_error_key(agent: str) -> str:
     return {
         "market_agent": "market_last_error",
         "trader_agent": "trader_last_error",
+        "autonomous_research_agent": "autonomous_research_last_error",
+        "paper_decision_agent": "paper_decision_last_error",
     }.get(agent, f"{agent}_last_error")
 
 
@@ -1577,7 +1638,260 @@ async def trader_intelligence_cycle() -> dict:
     return {"feeds": len(RSS_URLS), "articles_checked": fetched, "stored": stored}
 
 
-async def _run_loop(name: str, cycle, interval: int) -> None:
+async def execution_book_collection_cycle() -> dict:
+    """Ask the owner-authenticated API to collect public BTC/ETH L2 snapshots."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Worker token and API base URL are required for order-book collection.")
+    results = []
+    async with httpx.AsyncClient(timeout=httpx.Timeout(18.0, connect=5.0)) as client:
+        for symbol in ("BTCUSD", "ETHUSD"):
+            response = await client.post(
+                f"{API_BASE}/api/research/execution-quality/collect",
+                params={"symbol": symbol},
+                headers={"X-Research-Token": TOKEN},
+            )
+            if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
+                raise RuntimeError(f"Order-book collection temporarily unavailable (HTTP {response.status_code}).")
+            response.raise_for_status()
+            payload = response.json()
+            if payload.get("symbol") != symbol or payload.get("storage") != "research_only":
+                raise RuntimeError(f"Unexpected order-book collection response for {symbol}.")
+            if payload.get("usable_for_execution_decision") is not False:
+                raise RuntimeError("Order-book snapshot violated the read-only execution policy.")
+            results.append({
+                "symbol": symbol,
+                "stored": bool(payload.get("stored")),
+                "observed_at": payload.get("observed_at"),
+                "bid_levels": payload.get("bid_levels"),
+                "ask_levels": payload.get("ask_levels"),
+            })
+    _clear_agent_error("execution_book_agent")
+    STATUS["execution_book_last_run"] = _now()
+    return {
+        "exchange": "Coinbase Advanced public market data",
+        "interval_seconds": EXECUTION_BOOK_INTERVAL,
+        "snapshots": results,
+        "mode": "read_only_shadow_collection",
+        "usable_for_execution_decision": False,
+    }
+
+
+async def autonomous_research_cycle() -> dict:
+    """Periodically evaluate BTC/ETH regimes and persist research-only decisions."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Worker token and API base URL are required for autonomous research.")
+    results = []
+    stored = 0
+    async with httpx.AsyncClient(timeout=httpx.Timeout(150.0, connect=8.0)) as client:
+        for symbol in AUTONOMOUS_RESEARCH_SYMBOLS:
+            for timeframe in AUTONOMOUS_RESEARCH_TIMEFRAMES:
+                response = await client.post(
+                    f"{API_BASE}/api/research/autonomous",
+                    json={"symbol": symbol, "interval": timeframe,
+                          "fee_bps": 10.0, "slippage_bps": 5.0,
+                          "training_fraction": 0.70},
+                    headers={"X-Research-Token": TOKEN},
+                )
+                if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
+                    raise RuntimeError(
+                        f"Autonomous research temporarily unavailable for {symbol}/{timeframe} "
+                        f"(HTTP {response.status_code})."
+                    )
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as exc:
+                    detail = (response.text or "")[:1200]
+                    raise RuntimeError(
+                        f"Autonomous research rejected for {symbol}/{timeframe} "
+                        f"(HTTP {response.status_code}): {detail or str(exc)}"
+                    ) from exc
+                result = response.json()
+                if (result.get("live_trading") is not False
+                        or result.get("paper_trade_created") is not False
+                        or result.get("active_strategy_changed") is not False
+                        or result.get("research_only") is not True):
+                    raise RuntimeError("Autonomous research response violated research-only policy.")
+                dataset_fingerprint = result.get("dataset_fingerprint")
+                if (
+                    not isinstance(dataset_fingerprint, str)
+                    or len(dataset_fingerprint) != 64
+                    or any(char not in "0123456789abcdef" for char in dataset_fingerprint)
+                ):
+                    raise RuntimeError(
+                        f"Autonomous research response has invalid dataset identity "
+                        f"for {symbol}/{timeframe}."
+                    )
+                latest_candle_timestamp = result.get("latest_candle_timestamp")
+                if (
+                    not isinstance(latest_candle_timestamp, str)
+                    or not latest_candle_timestamp.strip()
+                ):
+                    raise RuntimeError(
+                        f"Autonomous research response is missing latest candle timestamp "
+                        f"for {symbol}/{timeframe}."
+                    )
+                fingerprint = _autonomous_research_evaluation_fingerprint(
+                    symbol=symbol, interval=timeframe, result=result,
+                    dataset_fingerprint=dataset_fingerprint,
+                    latest_candle_timestamp=latest_candle_timestamp,
+                    fee_bps=10.0, slippage_bps=5.0, training_fraction=0.70,
+                )
+                result["evaluation_identity_version"] = AUTONOMOUS_RESEARCH_IDENTITY_VERSION
+                summary = (
+                    f"Autonomous research {symbol}/{timeframe}: "
+                    f"regime={result.get('regime', {}).get('regime')}; "
+                    f"decision={result.get('decision')}; status={result.get('status')}."
+                )[:1200]
+                record = {
+                    "agent": "market_intelligence", "market": "Crypto",
+                    "symbol": symbol, "observed_at": _now(),
+                    "source": "HAMRAH autonomous regime research",
+                    "source_url": None,
+                    "observation_type": "autonomous_research_result",
+                    "summary": summary, "fingerprint": fingerprint,
+                    "data": result,
+                }
+                was_stored = await _persist(record)
+                stored += int(was_stored)
+                results.append({
+                    "symbol": symbol, "interval": timeframe,
+                    "regime": result.get("regime", {}).get("regime"),
+                    "decision": result.get("decision"),
+                    "status": result.get("status"),
+                    "stored": bool(was_stored),
+                    "storage_status": (
+                        "newly_stored" if was_stored else "already_present"
+                    ),
+                })
+    STATUS["autonomous_research_last_run"] = _now()
+    STATUS["autonomous_research_agent"] = "active"
+    _clear_agent_error("autonomous_research_agent")
+    return {
+        "markets_checked": len(results), "stored": stored,
+        "interval_seconds": AUTONOMOUS_RESEARCH_INTERVAL,
+        "results": results, "research_only": True, "live_trading": False,
+    }
+
+
+async def paper_decision_cycle() -> dict:
+    """Run HAMRAH's existing risk-gated AI scan and store proposals for owner review only."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Worker token and API base URL are required for paper decision scans.")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=8.0)) as client:
+        response = await client.post(
+            f"{API_BASE}/api/paper/auto-cycle",
+            headers={"X-Research-Token": TOKEN},
+        )
+        if response.status_code in {408, 425, 429, 500, 502, 503, 504}:
+            raise RuntimeError(
+                f"Paper decision scan temporarily unavailable (HTTP {response.status_code})."
+            )
+        response.raise_for_status()
+        result = response.json()
+    action = result.get("action")
+    if action not in PAPER_DECISION_ACTIONS:
+        raise RuntimeError("Paper decision response contained an unknown or unsafe action.")
+    if result.get("live_trading") is True or result.get("paper_trade_created") is True:
+        raise RuntimeError("Paper decision response violated approval-before-open policy.")
+    scan = result.get("scan") if isinstance(result.get("scan"), dict) else {}
+    selected = result.get("selected") if isinstance(result.get("selected"), dict) else {}
+    fingerprint = _fingerprint(
+        "paper_decision", action,
+        str(selected.get("scan_symbol") or selected.get("symbol") or ""),
+        str((scan.get("selection") or {}).get("mode")),
+        str(result.get("message", "")),
+        str(int(datetime.now(timezone.utc).timestamp() // 300)),
+    )
+    symbol = str(selected.get("scan_symbol") or selected.get("symbol") or "BTCUSD")[:24]
+    record = {
+        "agent": "market_intelligence", "market": "Crypto", "symbol": symbol,
+        "observed_at": _now(), "source": "HAMRAH AI paper decision engine",
+        "source_url": None, "observation_type": "paper_decision_proposal",
+        "summary": (
+            f"Paper decision: action={action}; selected={symbol}; "
+            f"owner approval required before any new paper entry."
+        )[:1200],
+        "fingerprint": fingerprint,
+        "data": {
+            "action": action, "selected": selected,
+            "selection": scan.get("selection"),
+            "decision_diagnostics": selected.get("decision_diagnostics"),
+            "owner_approval_required": action == "awaiting_owner_approval",
+            "paper_trade_created": False, "live_trading": False,
+            "message": str(result.get("message", ""))[:1000],
+        },
+    }
+    stored = await _persist(record)
+    STATUS["paper_decision_last_run"] = _now()
+    STATUS["paper_decision_agent"] = "active"
+    _clear_agent_error("paper_decision_agent")
+    return {
+        "action": action, "selected_symbol": symbol,
+        "owner_approval_required": action == "awaiting_owner_approval",
+        "stored": bool(stored), "interval_seconds": PAPER_DECISION_INTERVAL,
+        "paper_trade_created": False, "live_trading": False,
+    }
+
+
+async def historical_backfill_cycle() -> dict:
+    """Fetch exactly one fixed-scope historical segment; never trades or persists locally."""
+    if not TOKEN or not API_BASE:
+        raise RuntimeError("Historical backfill requires the configured Worker token and API base.")
+    async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=8.0)) as client:
+        response = await client.post(
+            f"{API_BASE}/api/research/history/backfill/next",
+            headers={"X-Research-Token": TOKEN},
+        )
+        response.raise_for_status()
+        result = response.json()
+    if not isinstance(result, dict):
+        raise RuntimeError("Historical backfill returned a non-object response.")
+    if result.get("research_only") is not True or result.get("live_trading") is not False:
+        raise RuntimeError("Historical backfill response violated the research-only policy.")
+    status = result.get("status")
+    symbol, interval = result.get("symbol"), result.get("interval")
+    if status == "completed" and symbol is None and interval is None:
+        summary = {"status": "completed", "segments_remaining": 0}
+        queue_finished = True
+    elif status in {"pending", "completed"}:
+        # A completed status with segment fields means only this pair finished.
+        if (symbol, interval) not in HISTORICAL_BACKFILL_PAIRS:
+            raise RuntimeError("Historical backfill returned a symbol/interval outside the fixed allowlist.")
+        index = result.get("segment_index")
+        if (not isinstance(index, int) or isinstance(index, bool)
+                or not 0 <= index < HISTORICAL_BACKFILL_SEGMENTS):
+            raise RuntimeError("Historical backfill returned an invalid segment index.")
+        if result.get("segments_total") != HISTORICAL_BACKFILL_SEGMENTS:
+            raise RuntimeError("Historical backfill returned an unexpected segment count.")
+        if result.get("requested_days") != HISTORICAL_BACKFILL_SEGMENT_DAYS:
+            raise RuntimeError("Historical backfill returned an unexpected segment duration.")
+        if result.get("end_days_ago") != index * HISTORICAL_BACKFILL_SEGMENT_DAYS:
+            raise RuntimeError("Historical backfill returned an inconsistent segment cursor.")
+        if result.get("segments_completed") != index + 1:
+            raise RuntimeError("Historical backfill returned an inconsistent completed-segment count.")
+        if status == "completed" and index != HISTORICAL_BACKFILL_SEGMENTS - 1:
+            raise RuntimeError("Historical backfill marked a non-final segment as completed.")
+        summary = {
+            "status": status, "symbol": symbol, "interval": interval,
+            "segment_index": index, "segments_completed": result["segments_completed"],
+            "segments_total": HISTORICAL_BACKFILL_SEGMENTS,
+            "requested_days": HISTORICAL_BACKFILL_SEGMENT_DAYS,
+            "end_days_ago": result["end_days_ago"],
+            "stored_by_interval": result.get("stored_by_interval", {}),
+            "oldest": result.get("oldest"), "newest": result.get("newest"),
+        }
+        queue_finished = False
+    else:
+        raise RuntimeError("Historical backfill returned an unknown status.")
+    STATUS["historical_backfill_last_run"] = _now()
+    STATUS["historical_backfill_agent"] = "completed" if queue_finished else "active"
+    _clear_agent_error("historical_backfill_agent")
+    return {**summary, "research_only": True, "live_trading": False, "orders_created": False}
+
+
+async def _run_loop(name: str, cycle, interval: int, initial_delay: int = 0) -> None:
+    if initial_delay > 0:
+        await asyncio.sleep(initial_delay)
     while True:
         try:
             STATUS[name] = "running"
@@ -1606,6 +1920,10 @@ def start_watchers() -> list[asyncio.Task]:
     TASKS.extend([
         asyncio.create_task(_run_loop("market_agent", market_intelligence_cycle, MARKET_INTERVAL)),
         asyncio.create_task(_run_loop("trader_agent", trader_intelligence_cycle, TRADER_INTERVAL)),
+        asyncio.create_task(_run_loop("execution_book_agent", execution_book_collection_cycle, EXECUTION_BOOK_INTERVAL)),
+        asyncio.create_task(_run_loop("autonomous_research_agent", autonomous_research_cycle, AUTONOMOUS_RESEARCH_INTERVAL)),
+        asyncio.create_task(_run_loop("paper_decision_agent", paper_decision_cycle, PAPER_DECISION_INTERVAL)),
+        asyncio.create_task(_run_loop("historical_backfill_agent", historical_backfill_cycle, HISTORICAL_BACKFILL_INTERVAL, HISTORICAL_BACKFILL_INITIAL_DELAY)),
     ])
     return TASKS
 
@@ -1619,6 +1937,10 @@ async def stop_watchers() -> None:
     STATUS["enabled"] = False
     STATUS["market_agent"] = "stopped"
     STATUS["trader_agent"] = "stopped"
+    STATUS["execution_book_agent"] = "stopped"
+    STATUS["autonomous_research_agent"] = "stopped"
+    STATUS["paper_decision_agent"] = "stopped"
+    STATUS["historical_backfill_agent"] = "stopped"
 
 
 def watcher_status() -> dict:
@@ -1626,6 +1948,10 @@ def watcher_status() -> dict:
         **STATUS,
         "market_interval_seconds": MARKET_INTERVAL,
         "trader_interval_seconds": TRADER_INTERVAL,
+        "execution_book_interval_seconds": EXECUTION_BOOK_INTERVAL,
+        "autonomous_research_interval_seconds": AUTONOMOUS_RESEARCH_INTERVAL,
+        "paper_decision_interval_seconds": PAPER_DECISION_INTERVAL,
+        "historical_backfill_interval_seconds": HISTORICAL_BACKFILL_INTERVAL,
         "rss_sources": len(RSS_URLS),
         "watched_traders": WATCHED_TRADERS,
         "market_symbols": list(SYMBOLS),
@@ -1633,6 +1959,9 @@ def watcher_status() -> dict:
         "agent_roles": {
             "market_agent": "Multi-timeframe public OHLC/candle/volatility/volume monitoring",
             "trader_agent": "Public whale-activity reports and named-trader disclosures via RSS",
+            "autonomous_research_agent": "Regime-aware walk-forward and untouched holdout research; no order execution",
+            "paper_decision_agent": "Risk-gated multi-agent AI scan; produces owner-approved paper proposals only",
+            "historical_backfill_agent": "Incremental Coinbase BTC/ETH 1h/1d history ingestion; one 90-day segment per cycle; research only",
         },
         "persistence": "Neon PostgreSQL via HAMRAH API",
         "live_trading": False,

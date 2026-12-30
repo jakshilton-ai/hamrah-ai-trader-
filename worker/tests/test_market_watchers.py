@@ -3,10 +3,54 @@ from unittest.mock import AsyncMock, patch
 import market_watchers as mw
 from datetime import datetime, timedelta, timezone
 
-from market_watchers import detect_market_choch, classify_market_structure, detect_market_bos, detect_market_swings, candle_metrics, parse_rss, _fingerprint, _validate_market_summary, _validate_market_insight_fields, _summaries_too_similar, _valid_trader_extraction, _build_market_summary, _sanitize_trader_extraction
+from market_watchers import detect_market_choch, classify_market_structure, detect_market_bos, detect_market_swings, candle_metrics, parse_rss, _fingerprint, _autonomous_research_evaluation_fingerprint, _validate_market_summary, _validate_market_insight_fields, _summaries_too_similar, _valid_trader_extraction, _build_market_summary, _sanitize_trader_extraction
 
 
 class MarketWatcherTests(unittest.TestCase):
+    def test_autonomous_research_identity_is_stable_but_changes_with_policy(self):
+        result = {
+            "engine": "HAMRAH-AUTONOMOUS-REGIME-RESEARCH-v1",
+            "acceptance_policy": {
+                "minimum_training_trades": 100,
+                "minimum_holdout_trades": 10,
+                "requires_positive_net_return": True,
+            },
+        }
+        args = {
+            "symbol": "BTCUSD", "interval": "1h", "result": result,
+            "dataset_fingerprint": "a" * 64,
+            "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+        }
+        first = _autonomous_research_evaluation_fingerprint(**args)
+        repeated = _autonomous_research_evaluation_fingerprint(**args)
+        changed_policy = {
+            **result,
+            "acceptance_policy": {
+                **result["acceptance_policy"],
+                "minimum_training_trades": 5,
+            },
+        }
+        changed = _autonomous_research_evaluation_fingerprint(
+            **{**args, "result": changed_policy}
+        )
+        self.assertEqual(first, repeated)
+        self.assertNotEqual(first, changed)
+
+    def test_autonomous_research_identity_rejects_missing_policy_or_engine(self):
+        base = {
+            "symbol": "BTCUSD", "interval": "1h",
+            "dataset_fingerprint": "a" * 64,
+            "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+        }
+        with self.assertRaisesRegex(RuntimeError, "acceptance policy"):
+            _autonomous_research_evaluation_fingerprint(
+                **base, result={"engine": "research-v1"}
+            )
+        with self.assertRaisesRegex(RuntimeError, "engine identity"):
+            _autonomous_research_evaluation_fingerprint(
+                **base, result={"acceptance_policy": {"minimum_training_trades": 100}}
+            )
+
     def setUp(self):
         self.candles = []
         for i in range(25):
@@ -1109,6 +1153,68 @@ class TraderIntelligenceCycleAsyncTests(unittest.IsolatedAsyncioTestCase):
             mw.STATUS.update(original_status)
 
 
+
+class ExecutionBookWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_collects_only_btc_and_eth_and_checks_read_only_policy(self):
+        class FakeResponse:
+            status_code = 200
+            def __init__(self, symbol):
+                self.symbol = symbol
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "symbol": self.symbol, "storage": "research_only",
+                    "usable_for_execution_decision": False,
+                    "stored": True, "observed_at": "2026-12-25T10:00:00+00:00",
+                    "bid_levels": 50, "ask_levels": 50,
+                }
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, params, headers):
+                self.calls.append((url, params, headers))
+                return FakeResponse(params["symbol"])
+
+        fake = FakeClient()
+        with patch.object(mw, "TOKEN", "test-worker-token"), \
+             patch.object(mw, "API_BASE", "https://api.example"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=fake):
+            result = await mw.execution_book_collection_cycle()
+
+        self.assertEqual([call[1]["symbol"] for call in fake.calls], ["BTCUSD", "ETHUSD"])
+        self.assertTrue(all(call[2]["X-Research-Token"] == "test-worker-token" for call in fake.calls))
+        self.assertEqual(result["mode"], "read_only_shadow_collection")
+        self.assertFalse(result["usable_for_execution_decision"])
+        self.assertEqual(len(result["snapshots"]), 2)
+
+    async def test_cycle_rejects_any_response_claiming_trading_eligibility(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"symbol": "BTCUSD", "storage": "research_only",
+                        "usable_for_execution_decision": True}
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "test-worker-token"), \
+             patch.object(mw, "API_BASE", "https://api.example"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+            with self.assertRaisesRegex(RuntimeError, "read-only execution policy"):
+                await mw.execution_book_collection_cycle()
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -1139,13 +1245,14 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         with patch.object(mw, "TOKEN", "worker-secret"), \
              patch.object(mw, "API_BASE", "https://api.example.test"), \
-             patch.object(mw.httpx, "AsyncClient", return_value=client):
+             patch.object(mw.httpx, "AsyncClient", return_value=client) as async_client_factory:
             first = await mw._load_owner_context()
             second = await mw._load_owner_context()
 
         self.assertIn("Live trading stays disabled.", first)
         self.assertEqual(first, second)
         client.get.assert_awaited_once()
+        self.assertIs(async_client_factory.call_args.kwargs["trust_env"], True)
         self.assertEqual(
             client.get.await_args.kwargs["headers"]["X-Research-Token"],
             "worker-secret",
@@ -1162,3 +1269,325 @@ class OwnerContextWorkerTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertIn("Live trading stays disabled.", context)
         self.assertIn("owner_context_last_error", mw.STATUS)
+
+
+class AutonomousResearchWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_reports_symbol_timeframe_and_api_detail_for_422(self):
+        class FakeResponse:
+            status_code = 422
+            text = '{"detail":"latest candle is stale"}'
+            def raise_for_status(self):
+                request = mw.httpx.Request(
+                    "POST", "https://api.example.test/api/research/autonomous"
+                )
+                response = mw.httpx.Response(
+                    422, request=request, text=self.text
+                )
+                raise mw.httpx.HTTPStatusError(
+                    "Unprocessable Entity", request=request, response=response
+                )
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, json, headers):
+                return FakeResponse()
+
+        with patch.object(mw, "TOKEN", "worker-test-token"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+            with self.assertRaisesRegex(
+                RuntimeError,
+                r"BTCUSD/1h.*HTTP 422.*latest candle is stale",
+            ):
+                await mw.autonomous_research_cycle()
+
+
+    async def test_cycle_checks_six_market_timeframes_and_persists_research_only(self):
+        class FakeResponse:
+            status_code = 200
+            def __init__(self, payload):
+                self.payload = payload
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return self.payload
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                self.calls = []
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, url, json, headers):
+                self.calls.append((url, json, headers))
+                return FakeResponse({
+                    "symbol": json["symbol"], "interval": json["interval"],
+                    "regime": {"regime": "ranging"},
+                    "decision": "wait", "status": "no_training_candidate_passed",
+                    "research_only": True, "live_trading": False,
+                    "paper_trade_created": False, "active_strategy_changed": False,
+                    "historical_candle_count": 512, "holdout_result": None,
+                    "dataset_fingerprint": "a" * 64,
+                    "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+                    "engine": "HAMRAH-AUTONOMOUS-REGIME-RESEARCH-v1",
+                    "acceptance_policy": {
+                        "minimum_training_trades": 100,
+                        "minimum_holdout_trades": 10,
+                        "requires_positive_net_return": True,
+                        "requires_profit_factor_gt_one": True,
+                        "requires_drawdown_at_or_below_pct": 25.0,
+                        "requires_outperformance_vs_buy_and_hold": True,
+                    },
+                })
+
+        fake = FakeClient()
+        persist = AsyncMock(side_effect=[True, False, True, False, True, False])
+        original_status = dict(mw.STATUS)
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=fake):
+                    with patch.object(mw, "_persist", new=persist):
+                        result = await mw.autonomous_research_cycle()
+
+        self.assertEqual(len(fake.calls), 6)
+        self.assertEqual(persist.await_count, 6)
+        self.assertTrue(all(call[2]["X-Research-Token"] == "worker-test-token" for call in fake.calls))
+        self.assertEqual(result["markets_checked"], 6)
+        self.assertEqual(result["stored"], 3)
+        self.assertEqual(
+            [item["stored"] for item in result["results"]],
+            [True, False, True, False, True, False],
+        )
+        self.assertEqual(
+            [item["storage_status"] for item in result["results"]],
+            ["newly_stored", "already_present"] * 3,
+        )
+        self.assertTrue(result["research_only"])
+        self.assertFalse(result["live_trading"])
+        self.assertEqual(mw.STATUS["autonomous_research_agent"], "active")
+        for call in persist.await_args_list:
+            self.assertEqual(call.args[0]["observation_type"], "autonomous_research_result")
+            self.assertFalse(call.args[0]["data"]["paper_trade_created"])
+            self.assertEqual(call.args[0]["data"]["evaluation_identity_version"], "v2")
+        mw.STATUS.clear()
+        mw.STATUS.update(original_status)
+
+    async def test_cycle_rejects_missing_or_invalid_dataset_identity(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "regime": {"regime": "ranging"},
+                    "decision": "wait",
+                    "research_only": True,
+                    "live_trading": False,
+                    "paper_trade_created": False,
+                    "active_strategy_changed": False,
+                    "dataset_fingerprint": "invalid",
+                    "latest_candle_timestamp": "2026-12-26T10:00:00+00:00",
+                }
+
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        persist = AsyncMock()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with patch.object(mw, "_persist", new=persist):
+                        with self.assertRaisesRegex(RuntimeError, "invalid dataset identity"):
+                            await mw.autonomous_research_cycle()
+        persist.assert_not_awaited()
+
+
+    async def test_cycle_rejects_response_that_claims_trade_execution(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "regime": {"regime": "ranging"}, "decision": "wait",
+                    "research_only": True, "live_trading": False,
+                    "paper_trade_created": True, "active_strategy_changed": False,
+                }
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with self.assertRaisesRegex(RuntimeError, "research-only policy"):
+                        await mw.autonomous_research_cycle()
+
+
+
+class HistoricalBackfillWatcherTests(unittest.IsolatedAsyncioTestCase):
+    class FakeResponse:
+        def __init__(self, payload, status_code=200):
+            self.payload = payload
+            self.status_code = status_code
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                request = mw.httpx.Request("POST", "https://api.example.test/api/research/history/backfill/next")
+                response = mw.httpx.Response(self.status_code, request=request, text="provider unavailable")
+                raise mw.httpx.HTTPStatusError("HTTP error", request=request, response=response)
+        def json(self):
+            return self.payload
+
+    class FakeClient:
+        def __init__(self, response):
+            self.response = response
+            self.calls = []
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *args):
+            return False
+        async def post(self, url, headers):
+            self.calls.append((url, headers))
+            return self.response
+
+    async def _run(self, payload, status_code=200):
+        fake = self.FakeClient(self.FakeResponse(payload, status_code))
+        with patch.object(mw, "TOKEN", "worker-backfill-test-token"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=fake):
+            result = await mw.historical_backfill_cycle()
+        self.assertEqual(len(fake.calls), 1)
+        self.assertEqual(fake.calls[0][0], "https://api.example.test/api/research/history/backfill/next")
+        self.assertEqual(fake.calls[0][1], {"X-Research-Token": "worker-backfill-test-token"})
+        return result
+
+    async def test_cycle_processes_one_fixed_scope_segment_and_is_research_only(self):
+        result = await self._run({
+            "status": "pending", "symbol": "BTCUSD", "interval": "1h",
+            "segment_index": 2, "segments_completed": 3, "segments_total": 20,
+            "requested_days": 90, "end_days_ago": 180,
+            "stored_by_interval": {"1h": 2160},
+            "oldest": "2026-06-29T00:00:00+00:00", "newest": "2026-09-26T23:00:00+00:00",
+            "research_only": True, "live_trading": False,
+        })
+        self.assertEqual(result["status"], "pending")
+        self.assertEqual(result["segment_index"], 2)
+        self.assertTrue(result["research_only"])
+        self.assertFalse(result["live_trading"])
+        self.assertFalse(result["orders_created"])
+        self.assertEqual(mw.STATUS["historical_backfill_agent"], "active")
+
+    async def test_last_segment_of_one_pair_can_complete_while_other_pairs_remain(self):
+        result = await self._run({
+            "status": "completed", "symbol": "BTCUSD", "interval": "1d",
+            "segment_index": 19, "segments_completed": 20, "segments_total": 20,
+            "requested_days": 90, "end_days_ago": 1710,
+            "stored_by_interval": {"1d": 90},
+            "oldest": "2022-01-01T00:00:00+00:00", "newest": "2022-03-31T00:00:00+00:00",
+            "research_only": True, "live_trading": False,
+        })
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["symbol"], "BTCUSD")
+        self.assertEqual(result["segment_index"], 19)
+        self.assertEqual(mw.STATUS["historical_backfill_agent"], "active")
+
+    async def test_completed_queue_is_a_normal_terminal_result(self):
+        result = await self._run({"status": "completed", "research_only": True, "live_trading": False})
+        self.assertEqual(result["status"], "completed")
+        self.assertEqual(result["segments_remaining"], 0)
+        self.assertEqual(mw.STATUS["historical_backfill_agent"], "completed")
+
+    async def test_rejects_unsafe_policy_and_out_of_scope_response(self):
+        with self.assertRaisesRegex(RuntimeError, "research-only policy"):
+            await self._run({"status": "completed", "research_only": True, "live_trading": True})
+        with self.assertRaisesRegex(RuntimeError, "outside the fixed allowlist"):
+            await self._run({
+                "status": "pending", "symbol": "SOLUSD", "interval": "1h",
+                "segment_index": 0, "segments_completed": 1, "segments_total": 20,
+                "requested_days": 90, "end_days_ago": 0,
+                "research_only": True, "live_trading": False,
+            })
+
+    async def test_http_error_is_propagated_for_retry_by_agent_loop(self):
+        fake = self.FakeClient(self.FakeResponse({}, status_code=503))
+        with patch.object(mw, "TOKEN", "worker-backfill-test-token"), \
+             patch.object(mw, "API_BASE", "https://api.example.test"), \
+             patch.object(mw.httpx, "AsyncClient", return_value=fake):
+            with self.assertRaises(mw.httpx.HTTPStatusError):
+                await mw.historical_backfill_cycle()
+        self.assertEqual(len(fake.calls), 1)
+
+
+class PaperDecisionWatcherTests(unittest.IsolatedAsyncioTestCase):
+    async def test_cycle_persists_owner_approval_proposal_without_opening_trade(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {
+                    "action": "awaiting_owner_approval",
+                    "selected": {"scan_symbol": "BTCUSD", "signal": "long",
+                                 "tradable": True, "size": 0.01},
+                    "scan": {"selection": {"mode": "ollama_ai"}},
+                    "message": "Owner approval required.",
+                }
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+
+        persist = AsyncMock(return_value=True)
+        original_status = dict(mw.STATUS)
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with patch.object(mw, "_persist", new=persist):
+                        result = await mw.paper_decision_cycle()
+
+        self.assertEqual(result["action"], "awaiting_owner_approval")
+        self.assertTrue(result["owner_approval_required"])
+        self.assertFalse(result["paper_trade_created"])
+        self.assertFalse(result["live_trading"])
+        self.assertEqual(persist.await_count, 1)
+        record = persist.await_args.args[0]
+        self.assertEqual(record["observation_type"], "paper_decision_proposal")
+        self.assertTrue(record["data"]["owner_approval_required"])
+        self.assertFalse(record["data"]["paper_trade_created"])
+        mw.STATUS.clear()
+        mw.STATUS.update(original_status)
+
+    async def test_cycle_rejects_unknown_or_unsafe_action(self):
+        class FakeResponse:
+            status_code = 200
+            def raise_for_status(self):
+                return None
+            def json(self):
+                return {"action": "open_trade", "paper_trade_created": True}
+        class FakeClient:
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def post(self, *args, **kwargs):
+                return FakeResponse()
+        with patch.object(mw, "TOKEN", "worker-test-token"):
+            with patch.object(mw, "API_BASE", "https://api.example.test"):
+                with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
+                    with self.assertRaisesRegex(RuntimeError, "unknown or unsafe action"):
+                        await mw.paper_decision_cycle()

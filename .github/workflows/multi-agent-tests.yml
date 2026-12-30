@@ -41,7 +41,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install lightweight watcher test dependency
-        run: python -m pip install httpx==0.28.1
+        run: python -m pip install httpx==0.28.1 websockets==14.2
       - name: Run watcher unit tests
         run: python -m unittest discover -s tests -v
       - name: Compile watcher modules

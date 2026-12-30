@@ -31,12 +31,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from ai_bridge import worker_health, call_worker, authorize_dashboard
 from multi_agent import evaluate_agents
 from backtesting import run_ema_holdout_backtest, run_ema_walk_forward_backtest
+from autonomous_research import run_autonomous_ema_research
 from historical_market_data import fetch_coinbase_history, aggregate_hourly_to_four_hour
 from multi_timeframe import assess_multi_timeframe
 from market_selector import choose_ai_candidate
 from agency_runtime import run_agency_review
 from candidate_diagnostics import explain_candidate
 from technical_indicators import wilder_atr, wilder_rsi, macd_histogram, market_structure_bias, volume_ratio
+from order_book_collector import collect_public_order_book, PRODUCTS as EXECUTION_BOOK_PRODUCTS
+from execution_quality import summarize_order_book_snapshots
 
 APP_VERSION = "0.2.0"
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -94,7 +97,23 @@ async def owner_only_api(request, call_next):
     """Protect APIs with the owner key or a revocable, short-lived HttpOnly session."""
     path = request.url.path
     public_market_data_get = path == "/api/markets/klines" and request.method == "GET"
-    if path.startswith("/api/") and path not in (
+    worker_research_paths = {
+        ("/api/research/execution-quality/collect", "POST"),
+        ("/api/research/autonomous", "POST"),
+        ("/api/paper/monitor", "POST"),
+        ("/api/strategy/analyze", "POST"),
+        ("/api/strategy/scan", "POST"),
+        ("/api/paper/auto-cycle", "POST"),
+        ("/api/research/history/backfill/next", "POST"),
+    }
+    worker_token = os.getenv("AI_WORKER_TOKEN", "").strip()
+    research_token = (request.headers.get("X-Research-Token") or "").strip()
+    trusted_worker_request = bool(
+        (path, request.method) in worker_research_paths
+        and worker_token and research_token
+        and secrets.compare_digest(research_token, worker_token)
+    )
+    if path.startswith("/api/") and not trusted_worker_request and path not in (
         "/api/health", "/api/research/observations", "/api/research/owner-context", "/api/auth/session"
     ) and not public_market_data_get and request.method != "OPTIONS":
         expected = os.getenv("AI_DASHBOARD_TOKEN", "").strip()
@@ -250,7 +269,21 @@ def init_db() -> None:
             updated_at TEXT NOT NULL,
             PRIMARY KEY (symbol, interval, candle_time)
         )""")
+        con.execute(f"""CREATE TABLE IF NOT EXISTS execution_order_book_snapshots (
+            id {snapshot_id_type}, snapshot_key TEXT NOT NULL UNIQUE,
+            symbol TEXT NOT NULL, exchange TEXT NOT NULL, product_id TEXT NOT NULL,
+            observed_at TEXT NOT NULL, timestamp_basis TEXT NOT NULL,
+            snapshot_json TEXT NOT NULL, created_at TEXT NOT NULL
+        )""")
         con.execute("CREATE INDEX IF NOT EXISTS historical_candles_lookup ON historical_market_candles (symbol, interval, candle_time)")
+        con.execute("""CREATE TABLE IF NOT EXISTS research_history_backfill_progress (
+            symbol TEXT NOT NULL, interval TEXT NOT NULL,
+            next_segment_index INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'pending',
+            last_segment_oldest TEXT, last_segment_newest TEXT,
+            last_error TEXT, updated_at TEXT NOT NULL,
+            PRIMARY KEY (symbol, interval)
+        )""")
         additions = (("take_profit", "DOUBLE PRECISION" if USE_POSTGRES else "REAL"),
                      ("auto_manage", "INTEGER NOT NULL DEFAULT 1"), ("exit_reason", "TEXT"),
                      ("strategy", "TEXT"), ("max_hold_minutes", "INTEGER NOT NULL DEFAULT 1440"))
@@ -403,6 +436,14 @@ class BacktestRequest(APIInputModel):
     fee_bps: float = Field(default=10.0, ge=0, le=100)
     slippage_bps: float = Field(default=5.0, ge=0, le=100)
     max_hold_bars: int = Field(default=48, ge=1, le=500)
+
+
+class AutonomousResearchRequest(APIInputModel):
+    symbol: Literal["BTCUSD", "ETHUSD", "SOLUSD", "XRPUSD"] = "BTCUSD"
+    interval: Literal["1h", "4h", "1d"] = "1h"
+    fee_bps: float = Field(default=10.0, ge=0, le=100)
+    slippage_bps: float = Field(default=5.0, ge=0, le=100)
+    training_fraction: float = Field(default=0.70, ge=0.60, le=0.80)
 
 
 class HistorySyncRequest(APIInputModel):
@@ -740,6 +781,134 @@ async def markets():
         items = await asyncio.gather(*jobs)
     return {"items": items, "as_of": now_iso(),
             "notice": "فقط بازار رمزارزها فعال است؛ داده‌ها از Kraken دریافت می‌شوند و برای معامله به‌تنهایی کافی نیستند."}
+
+
+@app.post("/api/research/execution-quality/collect")
+async def collect_execution_order_book(
+    symbol: str = "BTCUSD",
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
+    """Owner/worker-triggered public L2 collection; research storage only, never trading."""
+    if not (x_research_token and os.getenv("AI_WORKER_TOKEN", "").strip() and secrets.compare_digest(x_research_token, os.getenv("AI_WORKER_TOKEN", "").strip())):
+        authorize_dashboard(x_hamrah_token)
+    normalized = symbol.strip().upper()
+    if normalized not in EXECUTION_BOOK_PRODUCTS:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD order books are enabled.")
+    try:
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0, connect=4.0),
+            follow_redirects=False,
+            headers={"User-Agent": "HAMRAHResearch/1.0"},
+        ) as client:
+            snapshot = await collect_public_order_book(client, normalized)
+    except ValueError as exc:
+        raise HTTPException(502, "Invalid public order-book response: " + str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "Public Coinbase order-book feed unavailable.") from exc
+
+    encoded = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    snapshot_key = hashlib.sha256(
+        (normalized + "|" + snapshot["observed_at"] + "|" + encoded).encode("utf-8")
+    ).hexdigest()
+    created_at = now_iso()
+    with db() as con:
+        result = con.execute(
+            """INSERT INTO execution_order_book_snapshots
+               (snapshot_key,symbol,exchange,product_id,observed_at,timestamp_basis,
+                snapshot_json,created_at)
+               VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(snapshot_key) DO NOTHING""",
+            (snapshot_key, normalized, snapshot["exchange"], snapshot["product_id"],
+             snapshot["observed_at"], snapshot["timestamp_basis"], encoded, created_at)
+        )
+    return {
+        **snapshot,
+        "stored": result.rowcount == 1,
+        "snapshot_key": snapshot_key,
+        "storage": "research_only",
+        "usable_for_execution_decision": False,
+    }
+
+
+@app.get("/api/research/execution-quality/snapshots")
+def execution_order_book_history(
+    symbol: str | None = None,
+    limit: int = 20,
+    x_hamrah_token: str | None = Header(default=None),
+):
+    """Read recent owner-only shadow snapshots; no strategy or trading integration."""
+    authorize_dashboard(x_hamrah_token)
+    limit = max(1, min(int(limit), 100))
+    normalized = symbol.strip().upper() if symbol else None
+    if normalized is not None and normalized not in EXECUTION_BOOK_PRODUCTS:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD snapshots are available.")
+    with db() as con:
+        if normalized:
+            rows = con.execute(
+                """SELECT id,symbol,exchange,product_id,observed_at,timestamp_basis,
+                          snapshot_json,created_at
+                   FROM execution_order_book_snapshots
+                   WHERE symbol=? ORDER BY id DESC LIMIT ?""",
+                (normalized, limit)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                """SELECT id,symbol,exchange,product_id,observed_at,timestamp_basis,
+                          snapshot_json,created_at
+                   FROM execution_order_book_snapshots ORDER BY id DESC LIMIT ?""",
+                (limit,)
+            ).fetchall()
+        total = con.execute("SELECT COUNT(*) AS total FROM execution_order_book_snapshots").fetchone()
+    items = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["snapshot"] = json.loads(item.pop("snapshot_json"))
+        except (TypeError, ValueError):
+            item["snapshot"] = None
+            item.pop("snapshot_json", None)
+        items.append(item)
+    return {
+        "items": items,
+        "returned": len(items),
+        "total_snapshots": int(total["total"] or 0),
+        "storage": "research_only",
+        "usable_for_execution_decision": False,
+        "as_of": now_iso(),
+    }
+
+
+@app.get("/api/research/execution-quality/summary")
+def execution_order_book_summary(
+    symbol: str = "BTCUSD",
+    limit: int = 100,
+    x_hamrah_token: str | None = Header(default=None),
+):
+    """Owner-only descriptive trend of stored public snapshots; never trade advice."""
+    authorize_dashboard(x_hamrah_token)
+    normalized = symbol.strip().upper()
+    if normalized not in EXECUTION_BOOK_PRODUCTS:
+        raise HTTPException(422, "Only BTCUSD and ETHUSD summaries are available.")
+    limit = max(2, min(int(limit), 100))
+    with db() as con:
+        rows = con.execute(
+            """SELECT snapshot_json FROM execution_order_book_snapshots
+               WHERE symbol=? ORDER BY id DESC LIMIT ?""",
+            (normalized, limit)
+        ).fetchall()
+    snapshots = []
+    for row in rows:
+        try:
+            snapshots.append(json.loads(row["snapshot_json"]))
+        except (TypeError, ValueError):
+            continue
+    summary = summarize_order_book_snapshots(snapshots)
+    return {
+        "symbol": normalized,
+        **summary,
+        "storage": "research_only",
+        "as_of": now_iso(),
+    }
 
 
 @app.get("/api/markets/klines")
@@ -1125,9 +1294,13 @@ def _technical_signal(candles: list[dict], balance: float, max_risk_pct: float) 
 @app.post("/api/strategy/analyze")
 async def analyze_strategy(
     payload: StrategyRequest,
-    x_hamrah_token: str | None = Header(default=None)
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
 ):
-    authorize_dashboard(x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     # Strategy sizing must use the server-owned paper wallet, never a client-supplied balance.
     with db() as con:
         wallet_account = con.execute(
@@ -1329,6 +1502,203 @@ async def sync_research_history(
     }
 
 
+@app.post("/api/research/history/backfill/next")
+async def backfill_next_research_history(
+    x_research_token: str | None = Header(default=None)
+):
+    """Worker-only, one-segment-at-a-time historical research backfill."""
+    authorize_research_worker(x_research_token)
+
+    symbols = ("BTCUSD", "ETHUSD")
+    intervals = ("1h", "1d")
+    segment_days = 90
+    segment_count = 20
+    source = "Coinbase Exchange public historical candles"
+    stamp = now_iso()
+
+    # Seed only the four explicitly approved queues.
+    with db() as con:
+        for symbol in symbols:
+            for interval_name in intervals:
+                con.execute(
+                    """INSERT INTO research_history_backfill_progress
+                       (symbol, interval, next_segment_index, status, updated_at)
+                       VALUES (?, ?, 0, 'pending', ?)
+                       ON CONFLICT (symbol, interval) DO NOTHING""",
+                    (symbol, interval_name, stamp),
+                )
+        progress = con.execute(
+            """SELECT symbol, interval, next_segment_index, status
+               FROM research_history_backfill_progress
+               WHERE status IN ('pending', 'error')
+                 AND symbol IN (?, ?)
+                 AND interval IN (?, ?)
+               ORDER BY updated_at ASC, symbol ASC, interval ASC
+               LIMIT 1""",
+            (*symbols, *intervals),
+        ).fetchone()
+
+    if progress is None:
+        return {
+            "status": "completed",
+            "message": "No pending historical backfill segments remain.",
+            "live_trading": False,
+            "research_only": True,
+        }
+
+    symbol = progress["symbol"]
+    interval_name = progress["interval"]
+    segment_index = int(progress["next_segment_index"])
+
+    # Fail closed if persisted progress is outside the fixed queue definition.
+    if (
+        symbol not in symbols
+        or interval_name not in intervals
+        or not 0 <= segment_index < segment_count
+    ):
+        raise HTTPException(500, "Invalid historical backfill queue state.")
+
+    end_days_ago = segment_index * segment_days
+
+    def mark_segment_error(message: str) -> None:
+        with db() as con:
+            con.execute(
+                """UPDATE research_history_backfill_progress
+                   SET status='error', last_error=?, updated_at=?
+                   WHERE symbol=? AND interval=? AND next_segment_index=?
+                     AND status IN ('pending', 'error')""",
+                (message[:500], now_iso(), symbol, interval_name, segment_index),
+            )
+
+    try:
+        candles = await fetch_coinbase_history(
+            symbol, interval_name, segment_days,
+            end_days_ago=end_days_ago,
+        )
+    except (ValueError, httpx.HTTPError) as exc:
+        mark_segment_error(f"Coinbase provider error: {str(exc)[:400]}")
+        raise HTTPException(
+            502, f"Historical data provider failed: {str(exc)[:240]}"
+        ) from exc
+    except Exception as exc:
+        mark_segment_error(
+            f"Unexpected historical backfill error: {type(exc).__name__}: {str(exc)[:350]}"
+        )
+        raise HTTPException(
+            500,
+            "Historical backfill failed unexpectedly; progress was not advanced.",
+        ) from exc
+
+    # Empty or short provider responses are NOT treated as proof of exhaustion.
+    if len(candles) < 60:
+        message = f"Insufficient candles for segment: received {len(candles)}; minimum is 60."
+        mark_segment_error(message)
+        raise HTTPException(422, {
+            "message": "Historical segment is incomplete; progress was not advanced.",
+            "count": len(candles),
+        })
+
+    from market_quality import assess_candle_quality
+
+    interval_seconds = {"1h": 3600, "1d": 86400}[interval_name]
+    segment_validation_time = (
+        datetime.fromisoformat(candles[-1]["timestamp"])
+        + timedelta(seconds=interval_seconds)
+    )
+    quality = assess_candle_quality(
+        candles, interval_name, now=segment_validation_time
+    )
+    if not quality["valid"]:
+        mark_segment_error("Historical segment failed candle quality validation.")
+        raise HTTPException(422, {
+            "message": "Historical segment failed the quality gate; progress was not advanced.",
+            "count": len(candles),
+            "quality": quality,
+        })
+
+    rows_by_interval = {interval_name: candles}
+    if interval_name == "1h":
+        four_hour = aggregate_hourly_to_four_hour(candles)
+        if len(four_hour) >= 60:
+            four_hour_validation_time = (
+                datetime.fromisoformat(four_hour[-1]["timestamp"])
+                + timedelta(hours=4)
+            )
+            quality4 = assess_candle_quality(
+                four_hour, "4h", now=four_hour_validation_time
+            )
+            if quality4["valid"]:
+                rows_by_interval["4h"] = four_hour
+
+    updated_at = now_iso()
+    values = []
+    for interval_key, rows in rows_by_interval.items():
+        values.extend(
+            (
+                symbol, interval_key, candle["timestamp"],
+                candle["open"], candle["high"], candle["low"],
+                candle["close"], candle.get("volume", 0.0),
+                source, updated_at,
+            )
+            for candle in rows
+        )
+
+    next_index = segment_index + 1
+    next_status = "completed" if next_index >= segment_count else "pending"
+
+    # Compare-and-swap plus candle writes share one transaction.
+    # Concurrent requests may fetch the same segment, but only one can commit it.
+    with db() as con:
+        claimed = con.execute(
+            """UPDATE research_history_backfill_progress
+               SET next_segment_index=?, status=?,
+                   last_segment_oldest=?, last_segment_newest=?,
+                   last_error=NULL, updated_at=?
+               WHERE symbol=? AND interval=? AND next_segment_index=?
+                 AND status IN ('pending', 'error')""",
+            (
+                next_index, next_status,
+                candles[0]["timestamp"], candles[-1]["timestamp"],
+                updated_at, symbol, interval_name, segment_index,
+            ),
+        )
+        if claimed.rowcount != 1:
+            raise HTTPException(
+                409, "This backfill segment was already claimed or changed."
+            )
+
+        con.executemany(
+            """INSERT INTO historical_market_candles
+               (symbol,interval,candle_time,open,high,low,close,volume,source,updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT (symbol,interval,candle_time) DO UPDATE SET
+                 open=excluded.open, high=excluded.high, low=excluded.low,
+                 close=excluded.close, volume=excluded.volume,
+                 source=excluded.source, updated_at=excluded.updated_at""",
+            values,
+        )
+
+    return {
+        "status": next_status,
+        "symbol": symbol,
+        "interval": interval_name,
+        "segment_index": segment_index,
+        "segments_completed": next_index,
+        "segments_total": segment_count,
+        "requested_days": segment_days,
+        "end_days_ago": end_days_ago,
+        "stored_by_interval": {
+            name: len(rows) for name, rows in rows_by_interval.items()
+        },
+        "oldest": candles[0]["timestamp"],
+        "newest": candles[-1]["timestamp"],
+        "quality": quality,
+        "research_only": True,
+        "live_trading": False,
+        "notice": "Historical candles are stored for research only; no orders are created.",
+    }
+
+
 @app.post("/api/research/walk-forward")
 async def research_walk_forward(
     payload: BacktestRequest,
@@ -1382,10 +1752,96 @@ async def research_walk_forward(
     return result
 
 
+@app.post("/api/research/autonomous")
+async def autonomous_market_research(
+    payload: AutonomousResearchRequest,
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
+    """Owner/worker-authenticated research; never changes strategy or creates orders."""
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
+    with db() as con:
+        stored_rows = con.execute(
+            """SELECT candle_time,open,high,low,close,volume
+               FROM historical_market_candles
+               WHERE symbol=? AND interval=? ORDER BY candle_time ASC""",
+            (payload.symbol, payload.interval)
+        ).fetchall()
+
+    if len(stored_rows) >= 300:
+        candles = [{
+            "timestamp": row["candle_time"], "open": float(row["open"]),
+            "high": float(row["high"]), "low": float(row["low"]),
+            "close": float(row["close"]), "volume": float(row["volume"])
+        } for row in stored_rows]
+        from market_quality import assess_candle_quality
+        quality = assess_candle_quality(candles, payload.interval)
+        data_source = "HAMRAH persistent historical candle store"
+        history_mode = "persistent"
+
+        # Refresh only when staleness is the sole quality issue.
+        if not quality.get("valid") and quality.get("issues") == ["latest candle is stale"]:
+            candles_result = await market_klines(payload.symbol, payload.interval, 512)
+            candles = candles_result["candles"]
+            quality = candles_result.get("quality") or {}
+            data_source = candles_result["source"]
+            history_mode = "recent_provider_fallback"
+    else:
+        candles_result = await market_klines(payload.symbol, payload.interval, 512)
+        candles = candles_result["candles"]
+        quality = candles_result.get("quality") or {}
+        data_source = candles_result["source"]
+        history_mode = "recent_provider_fallback"
+
+    if not quality.get("valid"):
+        raise HTTPException(422, "Autonomous research blocked by market data quality gate.")
+    dataset_rows = [
+        {
+            "timestamp": str(candle["timestamp"]),
+            "open": float(candle["open"]),
+            "high": float(candle["high"]),
+            "low": float(candle["low"]),
+            "close": float(candle["close"]),
+            "volume": float(candle.get("volume", 0) or 0),
+        }
+        for candle in candles
+    ]
+    dataset_encoded = json.dumps(
+        {"symbol": payload.symbol, "interval": payload.interval, "candles": dataset_rows},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    )
+    dataset_fingerprint = hashlib.sha256(dataset_encoded.encode("utf-8")).hexdigest()
+    try:
+        result = run_autonomous_ema_research(
+            candles, symbol=payload.symbol, interval=payload.interval,
+            fee_bps=payload.fee_bps, slippage_bps=payload.slippage_bps,
+            training_fraction=payload.training_fraction,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    result.update({
+        "data_source": data_source, "data_quality": quality,
+        "history_mode": history_mode, "historical_candle_count": len(candles),
+        "dataset_fingerprint": dataset_fingerprint,
+        "latest_candle_timestamp": dataset_rows[-1]["timestamp"],
+        "research_only": True,
+    })
+    return result
+
+
 @app.post("/api/paper/monitor")
-async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)):
+async def monitor_paper_trades(
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
     """Monitor owner-approved paper trades and report per-trade failures."""
-    authorize_dashboard(x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     with db() as con:
         rows = [dict(r) for r in con.execute(
             "SELECT * FROM paper_trades WHERE status='OPEN' AND auto_manage=1"
@@ -1478,9 +1934,15 @@ async def monitor_paper_trades(x_hamrah_token: str | None = Header(default=None)
 
 
 @app.post("/api/strategy/scan")
-async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
+async def scan_strategies(
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
     """Compare BTC and ETH; optional Chronos-3 + Ollama rank only risk-approved setups."""
-    authorize_dashboard(x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
     candidates = []
     failures = []
     chronos_failures = []
@@ -1490,7 +1952,8 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
         try:
             item = await analyze_strategy(StrategyRequest(symbol=symbol, interval="1h",
                                                            balance=1.0, max_risk_pct=MAX_RISK_PCT),
-                                          x_hamrah_token=x_hamrah_token)
+                                          x_hamrah_token=x_hamrah_token,
+                                          x_research_token=x_research_token)
             item["market"] = market
             item["scan_symbol"] = symbol
             item["kronos"] = {"status": "not_configured"}
@@ -1639,10 +2102,18 @@ async def scan_strategies(x_hamrah_token: str | None = Header(default=None)):
 
 
 @app.post("/api/paper/auto-cycle")
-async def paper_auto_cycle(x_hamrah_token: str | None = Header(default=None)):
+async def paper_auto_cycle(
+    x_hamrah_token: str | None = Header(default=None),
+    x_research_token: str | None = Header(default=None),
+):
     """Monitor paper trades and return a proposal; never open a trade automatically."""
-    authorize_dashboard(x_hamrah_token)
-    monitor = await monitor_paper_trades(x_hamrah_token=x_hamrah_token)
+    if isinstance(x_research_token, str) and x_research_token:
+        authorize_research_worker(x_research_token)
+    else:
+        authorize_dashboard(x_hamrah_token)
+    monitor = await monitor_paper_trades(
+        x_hamrah_token=x_hamrah_token, x_research_token=x_research_token
+    )
     with db() as con:
         opened = con.execute("SELECT id,market,symbol,side,entry,stop_loss,take_profit FROM paper_trades WHERE status='OPEN'").fetchone()
     if opened:
@@ -1662,7 +2133,9 @@ async def paper_auto_cycle(x_hamrah_token: str | None = Header(default=None)):
                         "message": "برای جلوگیری از معامله‌گری بیش‌ازحد، پس از هر ورود یک ساعت مکث اعمال می‌شود."}
         except Exception:
             pass
-    scan = await scan_strategies(x_hamrah_token=x_hamrah_token)
+    scan = await scan_strategies(
+        x_hamrah_token=x_hamrah_token, x_research_token=x_research_token
+    )
     selection = scan.get("selection") or {}
     if selection.get("mode") != "ollama_ai":
         return {"action": "ai_selection_required", "scan": scan, "monitor": monitor,
