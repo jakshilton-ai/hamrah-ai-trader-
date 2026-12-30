@@ -1435,14 +1435,10 @@ async def sync_research_history(
     except (ValueError, httpx.HTTPError) as exc:
         raise HTTPException(502, f"Historical data provider failed: {str(exc)[:240]}") from exc
 
-    from market_quality import assess_candle_quality
-    interval_seconds = {"1h": 3600, "4h": 14400, "1d": 86400}[payload.interval]
-    # Older backfill segments are intentionally stale relative to wall-clock now.
-    # Validate freshness relative to the segment's own last completed candle instead.
-    segment_validation_time = (
-        datetime.fromisoformat(candles[-1]["timestamp"]) + timedelta(seconds=interval_seconds)
-        if candles else datetime.now(timezone.utc)
-    )
+    from market_quality import assess_candle_quality, historical_validation_time
+    # Historical segments may be out of order or contain malformed timestamps.
+    # Pick the newest parseable timestamp without masking rows the quality gate rejects.
+    segment_validation_time = historical_validation_time(candles, payload.interval)
     quality = assess_candle_quality(candles, payload.interval, now=segment_validation_time)
     if len(candles) < 60 or not quality["valid"]:
         raise HTTPException(422, {
@@ -1598,13 +1594,9 @@ async def backfill_next_research_history(
             "count": len(candles),
         })
 
-    from market_quality import assess_candle_quality
+    from market_quality import assess_candle_quality, historical_validation_time
 
-    interval_seconds = {"1h": 3600, "1d": 86400}[interval_name]
-    segment_validation_time = (
-        datetime.fromisoformat(candles[-1]["timestamp"])
-        + timedelta(seconds=interval_seconds)
-    )
+    segment_validation_time = historical_validation_time(candles, interval_name)
     quality = assess_candle_quality(
         candles, interval_name, now=segment_validation_time
     )
