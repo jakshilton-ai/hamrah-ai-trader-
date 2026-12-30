@@ -60,6 +60,8 @@ def assess_candle_quality(candles, interval, *, now=None, min_candles=60,
             or not isinstance(max_missing_intervals, int)
             or max_missing_intervals < 0):
         raise ValueError("max_missing_intervals must be a non-negative integer")
+    if not isinstance(strict, bool):
+        raise ValueError("strict must be a boolean")
 
     issues, warnings, stamps, volume_flags = [], [], [], []
     if len(candles) < min_candles:
