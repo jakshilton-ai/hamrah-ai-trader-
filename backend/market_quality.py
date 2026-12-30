@@ -138,11 +138,11 @@ def assess_candle_quality(candles, interval, *, now=None, min_candles=60,
         latest_closed_at = None
     else:
         close_time = latest_stamp + timedelta(seconds=seconds)
-        raw_age = (reference - close_time).total_seconds()
+        raw_age = (reference - latest_stamp).total_seconds()
         age = max(0.0, raw_age)
         latest_closed_at = close_time.isoformat()
-        if raw_age < 0:
-            issues.append("latest candle has not closed yet or is in the future")
+        if raw_age < -60:
+            issues.append("latest candle timestamp is in the future")
         elif age > seconds * 2.5:
             issues.append("latest candle is stale")
 
