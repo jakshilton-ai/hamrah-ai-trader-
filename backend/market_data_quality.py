@@ -98,12 +98,12 @@ def assess_candle_quality(
     age_seconds = None
     stale = True
     if valid_rows:
-        first_stamp = valid_rows[0][0]
-        last_stamp = valid_rows[-1][0]
+        first_stamp = min(stamp for stamp, _ in valid_rows)
+        last_stamp = max(stamp for stamp, _ in valid_rows)
         span_intervals = (last_stamp - first_stamp) // interval_seconds
         expected_count = span_intervals + 1
         missing_intervals = max(0, expected_count - len(valid_rows))
-        coverage_pct = round(len(valid_rows) / expected_count * 100, 4) if expected_count else 0.0
+        coverage_pct = min(100.0, round(len(valid_rows) / expected_count * 100, 4))
         close_epoch = last_stamp + interval_seconds
         latest_closed_at = datetime.fromtimestamp(close_epoch, timezone.utc).isoformat()
         age_seconds = max(0, now_epoch - close_epoch)

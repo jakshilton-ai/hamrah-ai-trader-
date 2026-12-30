@@ -98,5 +98,31 @@ class MarketDataQualityTests(unittest.TestCase):
             )
 
 
+    def test_out_of_order_coverage_never_exceeds_100_percent(self):
+        rows = [self.rows[0], self.rows[3], self.rows[1], self.rows[2]]
+        result = assess_candle_quality(
+            rows, interval_seconds=3600, now_epoch=self.now, min_candles=1
+        )
+        self.assertEqual(result["coverage_pct"], 100.0)
+        self.assertEqual(result["missing_intervals"], 0)
+        self.assertIn("out_of_order_timestamps", result["reasons"])
+        self.assertFalse(result["usable"])
+
+    def test_freshness_uses_latest_timestamp_not_last_input_row(self):
+        rows = [self.rows[23], self.rows[22]]
+        result = assess_candle_quality(
+            rows, interval_seconds=3600, now_epoch=self.now, min_candles=1
+        )
+        expected_close = datetime.fromtimestamp(
+            self.start + 24 * 3600, timezone.utc
+        ).isoformat()
+        self.assertEqual(result["latest_closed_at"], expected_close)
+        self.assertFalse(result["stale"])
+        self.assertIn("out_of_order_timestamps", result["reasons"])
+        self.assertFalse(result["usable"])
+        self.assertIn("out_of_order_timestamps", result["reasons"])
+        self.assertFalse(result["usable"])
+
+
 if __name__ == "__main__":
     unittest.main()
