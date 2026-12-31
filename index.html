@@ -1423,4 +1423,61 @@ document.addEventListener('click', async (event) => {
 })();
 </script>
 
+
+
+<section class="card" id="researchHistoryDiagnosticsPanel" style="margin-top:12px;border-color:#69a9ff">
+ <div class="row"><strong>سلامت تاریخچه پژوهشی بازار</strong><button class="secondary" id="runResearchHistoryDiagnostics" type="button">بررسی تاریخچه</button></div>
+ <small class="muted">گزارش فقط‌خواندنی از کندل‌های ذخیره‌شده در Neon؛ بدون تغییر داده و بدون اجرای معامله.</small>
+ <div class="row" style="gap:10px;flex-wrap:wrap;margin-top:10px">
+  <label>نماد
+   <select id="researchHistorySymbol"><option value="BTCUSD">BTCUSD</option><option value="ETHUSD">ETHUSD</option></select>
+  </label>
+  <label>بازه
+   <select id="researchHistoryInterval"><option value="1h">۱ ساعته</option><option value="1d">روزانه</option></select>
+  </label>
+ </div>
+ <pre id="researchHistoryDiagnosticsResult" class="empty" style="white-space:pre-wrap;overflow-wrap:anywhere">برای دریافت گزارش، دکمه «بررسی تاریخچه» را بزن.</pre>
+</section>
+<script>
+/* Owner-session authenticated, read-only historical candle diagnostics. */
+(()=>{
+ const button=document.getElementById('runResearchHistoryDiagnostics');
+ const output=document.getElementById('researchHistoryDiagnosticsResult');
+ if(!button||!output)return;
+ button.addEventListener('click',async()=>{
+  const symbol=document.getElementById('researchHistorySymbol').value;
+  const interval=document.getElementById('researchHistoryInterval').value;
+  const base=((document.getElementById('apiBase')?.value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,'');
+  button.disabled=true;
+  output.textContent='در حال دریافت گزارش امن و فقط‌خواندنی…';
+  try{
+   const response=await fetch(base+'/api/research/history/diagnostics?symbol='+encodeURIComponent(symbol)+'&interval='+encodeURIComponent(interval),{
+    method:'GET',cache:'no-store',credentials:'include'
+   });
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok){
+    const detail=typeof data.detail==='string'?data.detail:'HTTP '+response.status;
+    throw new Error(response.status===401?'نشست مالک منقضی یا برقرار نیست؛ یک‌بار از داشبورد خارج و دوباره وارد شو.':detail);
+   }
+   const q=data.quality||{};
+   const lines=[
+    'نماد: '+data.symbol+' · بازه: '+data.interval,
+    'تعداد کندل‌های ذخیره‌شده: '+(data.candle_count??0),
+    'قدیمی‌ترین کندل: '+(data.oldest_candle_at||'—'),
+    'جدیدترین کندل: '+(data.latest_candle_at||'—'),
+    'آخرین به‌روزرسانی: '+(data.last_updated_at||'—'),
+    'منابع: '+JSON.stringify(data.source_counts||{}),
+    'کیفیت داده: '+JSON.stringify(q,null,2),
+    'فقط‌خواندنی: '+(data.read_only===true?'بله':'تأیید نشد'),
+    'معاملات زنده: '+(data.live_trading===false?'خاموش':'وضعیت نامشخص'),
+    data.notice||''
+   ];
+   output.textContent=lines.join('\\n');
+  }catch(error){
+   output.textContent='گزارش دریافت نشد: '+String(error.message||error);
+  }finally{button.disabled=false;}
+ });
+})();
+</script>
+
 </body></html>
