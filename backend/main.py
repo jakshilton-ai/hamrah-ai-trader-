@@ -1453,9 +1453,7 @@ async def sync_research_history(
     if payload.interval == "1h":
         four_hour = aggregate_hourly_to_four_hour(candles)
         if len(four_hour) >= 60:
-            four_hour_validation_time = (
-                datetime.fromisoformat(four_hour[-1]["timestamp"]) + timedelta(hours=4)
-            )
+            four_hour_validation_time = historical_validation_time(four_hour, "4h")
             four_hour_quality = assess_candle_quality(
                 four_hour, "4h", now=four_hour_validation_time
             )
@@ -1612,10 +1610,7 @@ async def backfill_next_research_history(
     if interval_name == "1h":
         four_hour = aggregate_hourly_to_four_hour(candles)
         if len(four_hour) >= 60:
-            four_hour_validation_time = (
-                datetime.fromisoformat(four_hour[-1]["timestamp"])
-                + timedelta(hours=4)
-            )
+            four_hour_validation_time = historical_validation_time(four_hour, "4h")
             quality4 = assess_candle_quality(
                 four_hour, "4h", now=four_hour_validation_time
             )
