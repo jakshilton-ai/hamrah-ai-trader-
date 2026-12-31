@@ -1,4 +1,5 @@
 import unittest
+import time
 from unittest.mock import AsyncMock, patch
 import market_watchers as mw
 from datetime import datetime, timedelta, timezone
