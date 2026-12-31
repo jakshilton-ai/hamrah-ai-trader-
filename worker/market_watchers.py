@@ -1545,6 +1545,39 @@ def _sanitize_trader_extraction(extraction: dict, article_text: str, matched: li
     }
 
 
+RSS_429_BACKOFF_BASE_SECONDS = max(60, int(os.getenv("RSS_429_BACKOFF_BASE_SECONDS", "300")))
+RSS_429_BACKOFF_MAX_SECONDS = max(
+    RSS_429_BACKOFF_BASE_SECONDS,
+    int(os.getenv("RSS_429_BACKOFF_MAX_SECONDS", "3600")),
+)
+_RSS_FEED_COOLDOWNS: dict[str, float] = {}
+_RSS_FEED_FAILURES: dict[str, int] = {}
+
+
+def _rss_rate_limit_delay(response, feed_url: str) -> int:
+    """Honor Retry-After where possible, otherwise apply capped exponential backoff."""
+    headers = getattr(response, "headers", {}) or {}
+    retry_after = headers.get("Retry-After") or headers.get("retry-after")
+    delay = None
+    if retry_after:
+        try:
+            delay = float(retry_after)
+        except (TypeError, ValueError):
+            try:
+                from email.utils import parsedate_to_datetime
+                retry_at = parsedate_to_datetime(str(retry_after))
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                delay = None
+    failures = _RSS_FEED_FAILURES.get(feed_url, 0) + 1
+    _RSS_FEED_FAILURES[feed_url] = failures
+    if delay is None:
+        delay = RSS_429_BACKOFF_BASE_SECONDS * (2 ** min(failures - 1, 10))
+    return int(min(RSS_429_BACKOFF_MAX_SECONDS, max(1, delay)))
+
+
 async def trader_intelligence_cycle() -> dict:
     _clear_agent_error("trader_agent")
     if not RSS_URLS:
@@ -1554,6 +1587,7 @@ async def trader_intelligence_cycle() -> dict:
     stored = 0
     fetched = 0
     ai_processed = 0
+    feeds_skipped = 0
     max_ai_articles = 2
     transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0")
     async with httpx.AsyncClient(transport=transport,
@@ -1561,10 +1595,30 @@ async def trader_intelligence_cycle() -> dict:
                                  follow_redirects=True,
                                  headers={"User-Agent": "HAMRAH-Research/1.0"}) as client:
         for feed_url in RSS_URLS:
+            cooldown_until = _RSS_FEED_COOLDOWNS.get(feed_url, 0.0)
+            now = time.monotonic()
+            if cooldown_until > now:
+                feeds_skipped += 1
+                remaining = max(1, int(cooldown_until - now))
+                _set_agent_error(
+                    "trader_agent",
+                    f"RSS {urlparse(feed_url).netloc}: cooling down after HTTP 429; retry in about {remaining}s",
+                )
+                continue
             try:
                 response = await client.get(feed_url)
+                if response.status_code == 429:
+                    delay = _rss_rate_limit_delay(response, feed_url)
+                    _RSS_FEED_COOLDOWNS[feed_url] = time.monotonic() + delay
+                    _set_agent_error(
+                        "trader_agent",
+                        f"RSS {urlparse(feed_url).netloc}: HTTP 429; retry in {delay}s",
+                    )
+                    continue
                 response.raise_for_status()
                 entries = parse_rss(response.text)
+                _RSS_FEED_COOLDOWNS.pop(feed_url, None)
+                _RSS_FEED_FAILURES.pop(feed_url, None)
             except Exception as exc:
                 _set_agent_error("trader_agent", f"RSS {urlparse(feed_url).netloc}: {type(exc).__name__}: {repr(exc)[:240]}")
                 continue
@@ -1635,7 +1689,8 @@ async def trader_intelligence_cycle() -> dict:
     setattr(trader_intelligence_cycle, "_seen", seen_this_process)
     STATUS["trader_last_run"] = _now()
     STATUS["trader_agent"] = "active" if fetched else "watching_public_feeds"
-    return {"feeds": len(RSS_URLS), "articles_checked": fetched, "stored": stored}
+    return {"feeds": len(RSS_URLS), "feeds_skipped": feeds_skipped,
+            "articles_checked": fetched, "stored": stored}
 
 
 async def execution_book_collection_cycle() -> dict:
