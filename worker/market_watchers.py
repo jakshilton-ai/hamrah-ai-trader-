@@ -1607,7 +1607,7 @@ async def trader_intelligence_cycle() -> dict:
                 continue
             try:
                 response = await client.get(feed_url)
-                if response.status_code == 429:
+                if getattr(response, "status_code", None) == 429:
                     delay = _rss_rate_limit_delay(response, feed_url)
                     _RSS_FEED_COOLDOWNS[feed_url] = time.monotonic() + delay
                     _set_agent_error(
