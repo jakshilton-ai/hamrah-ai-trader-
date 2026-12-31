@@ -1,4 +1,5 @@
 import unittest
+import time
 from unittest.mock import AsyncMock, patch
 import market_watchers as mw
 from datetime import datetime, timedelta, timezone
@@ -1591,3 +1592,69 @@ class PaperDecisionWatcherTests(unittest.IsolatedAsyncioTestCase):
                 with patch.object(mw.httpx, "AsyncClient", return_value=FakeClient()):
                     with self.assertRaisesRegex(RuntimeError, "unknown or unsafe action"):
                         await mw.paper_decision_cycle()
+
+
+class TraderRSSRateLimitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_http_429_honors_retry_after_and_skips_feed_during_cooldown(self):
+        requests = []
+
+        class FakeResponse:
+            status_code = 429
+            headers = {"Retry-After": "120"}
+
+        class FakeClient:
+            def __init__(self, *args, **kwargs):
+                pass
+            async def __aenter__(self):
+                return self
+            async def __aexit__(self, *args):
+                return False
+            async def get(self, url):
+                requests.append(url)
+                return FakeResponse()
+
+        feed = "https://news.example.test/rss"
+        old_cooldowns = dict(mw._RSS_FEED_COOLDOWNS)
+        old_failures = dict(mw._RSS_FEED_FAILURES)
+        old_status = dict(mw.STATUS)
+        try:
+            mw._RSS_FEED_COOLDOWNS.clear()
+            mw._RSS_FEED_FAILURES.clear()
+            with patch.object(mw, "RSS_URLS", [feed]), \
+                 patch.object(mw.httpx, "AsyncClient", FakeClient):
+                first = await mw.trader_intelligence_cycle()
+                second = await mw.trader_intelligence_cycle()
+
+            self.assertEqual(requests, [feed])
+            self.assertEqual(first["feeds_skipped"], 0)
+            self.assertEqual(second["feeds_skipped"], 1)
+            self.assertEqual(mw._RSS_FEED_FAILURES[feed], 1)
+            self.assertGreaterEqual(
+                mw._RSS_FEED_COOLDOWNS[feed] - time.monotonic(), 119
+            )
+            self.assertIn("HTTP 429", mw.STATUS["trader_last_error"])
+        finally:
+            mw._RSS_FEED_COOLDOWNS.clear()
+            mw._RSS_FEED_COOLDOWNS.update(old_cooldowns)
+            mw._RSS_FEED_FAILURES.clear()
+            mw._RSS_FEED_FAILURES.update(old_failures)
+            mw.STATUS.clear()
+            mw.STATUS.update(old_status)
+
+    async def test_backoff_increases_and_is_capped_without_retry_after(self):
+        feed = "https://news.example.test/rss"
+        class FakeResponse:
+            headers = {}
+        old_failures = dict(mw._RSS_FEED_FAILURES)
+        try:
+            mw._RSS_FEED_FAILURES.pop(feed, None)
+            with patch.object(mw, "RSS_429_BACKOFF_BASE_SECONDS", 60), \
+                 patch.object(mw, "RSS_429_BACKOFF_MAX_SECONDS", 180):
+                first = mw._rss_rate_limit_delay(FakeResponse(), feed)
+                second = mw._rss_rate_limit_delay(FakeResponse(), feed)
+                third = mw._rss_rate_limit_delay(FakeResponse(), feed)
+                fourth = mw._rss_rate_limit_delay(FakeResponse(), feed)
+            self.assertEqual([first, second, third, fourth], [60, 120, 180, 180])
+        finally:
+            mw._RSS_FEED_FAILURES.clear()
+            mw._RSS_FEED_FAILURES.update(old_failures)
