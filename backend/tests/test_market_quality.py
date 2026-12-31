@@ -110,6 +110,24 @@ class MarketQualityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "strict must be a boolean"):
             assess_candle_quality(self.candles(), "1h", strict="false")
 
+    def test_historical_validation_time_supports_aggregated_four_hour_candles(self):
+        rows = self.candles(8)
+        four_hour_rows = []
+        for index in range(1, 8, 4):
+            bucket = datetime.fromisoformat(rows[index]["timestamp"]).replace(
+                hour=(datetime.fromisoformat(rows[index]["timestamp"]).hour // 4) * 4
+            )
+            four_hour_rows.append({
+                "timestamp": bucket.isoformat(),
+                "open": rows[index - 3]["open"] if index >= 3 else rows[0]["open"],
+                "high": max(row["high"] for row in rows[max(0, index - 3):index + 1]),
+                "low": min(row["low"] for row in rows[max(0, index - 3):index + 1]),
+                "close": rows[index]["close"],
+                "volume": 40,
+            })
+        expected = datetime.fromisoformat(four_hour_rows[-1]["timestamp"]) + timedelta(hours=4)
+        self.assertEqual(historical_validation_time(four_hour_rows, "4h"), expected)
+
     def test_historical_validation_time_uses_latest_parseable_timestamp(self):
         rows = self.candles(4)
         rows = [rows[3], rows[1], rows[2]]
