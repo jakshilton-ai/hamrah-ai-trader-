@@ -1447,7 +1447,7 @@ document.addEventListener('click', async (event) => {
  button.addEventListener('click',async()=>{
   const symbol=document.getElementById('researchHistorySymbol').value;
   const interval=document.getElementById('researchHistoryInterval').value;
-  const base=((document.getElementById('apiBase')?.value)||'https://hamrah-ai-trader-api.onrender.com').trim().replace(/\\/+$/,'');
+  let base=((document.getElementById('apiBase')?.value)||'https://hamrah-ai-trader-api.onrender.com').trim(); while(base.endsWith('/'))base=base.slice(0,-1);
   button.disabled=true;
   output.textContent='در حال دریافت گزارش امن و فقط‌خواندنی…';
   try{
@@ -1472,7 +1472,7 @@ document.addEventListener('click', async (event) => {
     'معاملات زنده: '+(data.live_trading===false?'خاموش':'وضعیت نامشخص'),
     data.notice||''
    ];
-   output.textContent=lines.join('\\n');
+   output.textContent=lines.join(String.fromCharCode(10));
   }catch(error){
    output.textContent='گزارش دریافت نشد: '+String(error.message||error);
   }finally{button.disabled=false;}
