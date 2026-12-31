@@ -1496,6 +1496,58 @@ async def sync_research_history(
     }
 
 
+@app.get("/api/research/history/diagnostics")
+def research_history_diagnostics(
+    symbol: Literal["BTCUSD", "ETHUSD"] = "BTCUSD",
+    interval: Literal["1h", "1d"] = "1h",
+    x_hamrah_token: str | None = Header(default=None),
+):
+    """Owner-only, read-only integrity report for persisted research candles."""
+    authorize_dashboard(x_hamrah_token)
+    with db() as con:
+        rows = con.execute(
+            """SELECT candle_time, open, high, low, close, volume, source, updated_at
+               FROM historical_market_candles
+               WHERE symbol=? AND interval=?
+               ORDER BY candle_time ASC""",
+            (symbol, interval),
+        ).fetchall()
+
+    candles = [{
+        "timestamp": row["candle_time"],
+        "open": float(row["open"]),
+        "high": float(row["high"]),
+        "low": float(row["low"]),
+        "close": float(row["close"]),
+        "volume": float(row["volume"]),
+    } for row in rows]
+    from market_quality import assess_candle_quality
+    quality = assess_candle_quality(candles, interval)
+    source_counts = {}
+    updated_values = []
+    for row in rows:
+        source_name = str(row["source"] or "unknown")
+        source_counts[source_name] = source_counts.get(source_name, 0) + 1
+        if row["updated_at"]:
+            updated_values.append(str(row["updated_at"]))
+
+    return {
+        "symbol": symbol,
+        "interval": interval,
+        "read_only": True,
+        "research_only": True,
+        "live_trading": False,
+        "candle_count": len(candles),
+        "oldest_candle_at": candles[0]["timestamp"] if candles else None,
+        "latest_candle_at": candles[-1]["timestamp"] if candles else None,
+        "last_updated_at": max(updated_values) if updated_values else None,
+        "first_updated_at": min(updated_values) if updated_values else None,
+        "source_counts": source_counts,
+        "quality": quality,
+        "notice": "Diagnostics only. No candles are inserted, updated, or deleted.",
+    }
+
+
 @app.post("/api/research/history/backfill/next")
 async def backfill_next_research_history(
     x_research_token: str | None = Header(default=None)
